@@ -1,81 +1,49 @@
-import { useState } from "react";
+async function cadastrar() {
 
-function Cadastro({ onCadastro, onVoltar }) {
-  const [tipo, setTipo] = useState("pessoa");
+  const dados = {
+    nome,
+    email,
+    senha,
+    tipo
+  };
 
-  return (
-    <div className="auth-page">
+  if (tipo === "empresa") {
+    dados.razaoSocial = razaoSocial;
+    dados.cnpj = cnpj;
+    dados.categoria = categoria;
+  }
 
-      <div className="auth-card cadastro-card">
+  try {
 
-        <div className="auth-logo">
-          ♻️ <strong>EcoJJ</strong>
-        </div>
+    const resposta = await fetch(
+      "http://localhost:3001/api/auth/register",
+      {
+        method: "POST",
 
-        <h1>Crie sua conta</h1>
+        headers: {
+          "Content-Type": "application/json"
+        },
 
-        <p className="auth-description">
-          Faça parte da rede de reaproveitamento.
-        </p>
+        body: JSON.stringify(dados)
+      }
+    );
 
-        <div className="account-type">
+    const resultado = await resposta.json();
 
-          <button
-            className={tipo === "pessoa" ? "selected" : ""}
-            onClick={() => setTipo("pessoa")}
-          >
-            👤 Pessoa
-          </button>
+    if (!resposta.ok) {
+      alert(resultado.erro);
+      return;
+    }
 
-          <button
-            className={tipo === "empresa" ? "selected" : ""}
-            onClick={() => setTipo("empresa")}
-          >
-            🏢 Empresa
-          </button>
+    alert("Conta criada com sucesso!");
 
-        </div>
+    onCadastro();
 
-        <label>Nome</label>
-        <input placeholder="Seu nome" />
+  } catch (error) {
 
-        <label>E-mail</label>
-        <input type="email" placeholder="seu@email.com" />
+    alert(
+      "Não foi possível conectar ao servidor."
+    );
 
-        {tipo === "empresa" && (
-          <>
-            <label>Razão social</label>
-            <input placeholder="Razão social" />
-
-            <label>CNPJ</label>
-            <input placeholder="00.000.000/0000-00" />
-
-            <label>Categoria de atuação</label>
-            <input placeholder="Ex.: Reciclagem" />
-          </>
-        )}
-
-        <label>Senha</label>
-        <input type="password" placeholder="Crie uma senha" />
-
-        <button
-          className="primary-button"
-          onClick={onCadastro}
-        >
-          Criar conta
-        </button>
-
-        <button
-          className="back-button"
-          onClick={onVoltar}
-        >
-          ← Voltar para login
-        </button>
-
-      </div>
-
-    </div>
-  );
+  }
 }
-
-export default Cadastro;
