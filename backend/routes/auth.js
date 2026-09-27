@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
 const router = express.Router();
+const autenticarToken = require("../middleware/authMiddleware");
 
 const usuarios = [];
 
@@ -115,6 +116,27 @@ router.post("/login", async (req, res) => {
     }
   });
 
+});
+
+router.get("/me", autenticarToken, (req, res) => {
+  const usuario = usuarios.find(
+    (item) => item.id === req.usuario.id
+  );
+
+  if (!usuario) {
+    return res.status(404).json({
+      erro: "Usuário não encontrado."
+    });
+  }
+
+  res.json({
+    usuario: {
+      id: usuario.id,
+      nome: usuario.nome,
+      email: usuario.email,
+      tipo: usuario.tipo
+    }
+  });
 });
 
 module.exports = router;
