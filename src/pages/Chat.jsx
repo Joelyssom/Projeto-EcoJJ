@@ -1,13 +1,13 @@
 import { useState } from "react";
 
-function Chat() {
-
+function Chat({ material, usuarioLogado }) {
   const [mensagem, setMensagem] = useState("");
-
-  const mensagens = [
+  const [mensagens, setMensagens] = useState([
     {
       autor: "outro",
-      texto: "Olá! Tenho interesse no material."
+      texto: material
+        ? `Olá! Vi seu interesse no material: ${material.material}.`
+        : "Olá! Tenho interesse no material."
     },
     {
       autor: "outro",
@@ -17,93 +17,79 @@ function Chat() {
       autor: "eu",
       texto: "Olá! Pode sim. Qual horário?"
     }
-  ];
+  ]);
+
+  function enviarMensagem(e) {
+    if (e) e.preventDefault();
+    if (!mensagem.trim()) return;
+
+    setMensagens([
+      ...mensagens,
+      {
+        autor: "eu",
+        texto: mensagem
+      }
+    ]);
+    setMensagem("");
+  }
 
   return (
     <div className="chat-page">
-
       <div className="chat-list">
-
         <h2>Mensagens</h2>
 
         <div className="chat-preview active">
-          <div className="chat-avatar">
-            👤
-          </div>
+          <div className="chat-avatar">👤</div>
 
           <div>
-            <strong>Maria</strong>
-            <span>Papelão — 20 kg</span>
+            <strong>{material?.usuario || "Maria"}</strong>
+            <span>{material?.material || "Papelão — 20 kg"}</span>
           </div>
         </div>
 
         <div className="chat-preview">
-          <div className="chat-avatar">
-            🏢
-          </div>
+          <div className="chat-avatar">🏢</div>
 
           <div>
             <strong>ReciclaPB</strong>
             <span>Sucata metálica</span>
           </div>
         </div>
-
       </div>
 
       <div className="chat-window">
-
         <div className="chat-header">
-
-          <div className="chat-avatar">
-            👤
-          </div>
+          <div className="chat-avatar">👤</div>
 
           <div>
-            <strong>Maria</strong>
-            <span>Interesse em Papelão</span>
+            <strong>{material?.usuario || "Maria"}</strong>
+            <span>
+              Interesse em {material?.material || "Papelão — 20 kg"}
+            </span>
           </div>
-
         </div>
 
         <div className="messages">
-
           {mensagens.map((msg, index) => (
-
             <div
               key={index}
-              className={
-                msg.autor === "eu"
-                  ? "message mine"
-                  : "message"
-              }
+              className={msg.autor === "eu" ? "message mine" : "message"}
             >
               {msg.texto}
             </div>
-
           ))}
-
         </div>
 
-        <div className="chat-input">
-
+        <form className="chat-input" onSubmit={enviarMensagem}>
           <input
             value={mensagem}
-            onChange={(e) =>
-              setMensagem(e.target.value)
-            }
+            onChange={(e) => setMensagem(e.target.value)}
             placeholder="Digite uma mensagem..."
           />
 
-          <button
-            onClick={() => setMensagem("")}
-          >
-            ➤
-          </button>
-
-        </div>
-
+          <button type="submit">➤</button>
+        </form>
       </div>
-
     </div>
   );
 }

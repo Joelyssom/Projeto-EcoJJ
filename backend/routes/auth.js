@@ -5,6 +5,7 @@ const jwt = require("jsonwebtoken");
 const router = express.Router();
 const autenticarToken = require("../middleware/authMiddleware");
 
+// Array em memória conforme especificação
 const usuarios = [];
 
 router.post("/register", async (req, res) => {
@@ -43,9 +44,9 @@ router.post("/register", async (req, res) => {
       email,
       senha: senhaHash,
       tipo,
-      razaoSocial: tipo === "empresa" ? razaoSocial : null,
-      cnpj: tipo === "empresa" ? cnpj : null,
-      categoria: tipo === "empresa" ? categoria : null
+      razaoSocial: tipo === "empresa" ? razaoSocial || null : null,
+      cnpj: tipo === "empresa" ? cnpj || null : null,
+      categoria: tipo === "empresa" ? categoria || null : null
     };
 
     usuarios.push(usuario);
@@ -56,87 +57,108 @@ router.post("/register", async (req, res) => {
         id: usuario.id,
         nome: usuario.nome,
         email: usuario.email,
-        tipo: usuario.tipo
+        tipo: usuario.tipo,
+        razaoSocial: usuario.razaoSocial,
+        cnpj: usuario.cnpj,
+        categoria: usuario.categoria
       }
     });
-
   } catch (error) {
-
+    console.error("Erro no cadastro:", error);
     res.status(500).json({
       erro: "Erro interno no servidor."
     });
-
   }
 });
 
 router.post("/login", async (req, res) => {
+  try {
+    const { email, senha } = req.body;
 
-  const { email, senha } = req.body;
+    if (!email || !senha) {
+      return res.status(400).json({
+        erro: "Informe e-mail e senha."
+      });
+    }
 
-  const usuario = usuarios.find(
-    (item) => item.email === email
-  );
+    const usuario = usuarios.find(
+      (item) => item.email === email
+    );
 
-  if (!usuario) {
-    return res.status(401).json({
-      erro: "E-mail ou senha inválidos."
+    if (!usuario) {
+      return res.status(401).json({
+        erro: "E-mail ou senha inválidos."
+      });
+    }
+
+    const senhaValida = await bcrypt.compare(senha, usuario.senha);
+
+    if (!senhaValida) {
+      return res.status(401).json({
+        erro: "E-mail ou senha inválidos."
+      });
+    }
+
+    const token = jwt.sign(
+      {
+        id: usuario.id,
+        tipo: usuario.tipo
+      },
+      process.env.JWT_SECRET || "ecojj-chave-secreta-desenvolvimento",
+      {
+        expiresIn: "24h"
+      }
+    );
+
+    res.json({
+      mensagem: "Login realizado.",
+      token,
+      usuario: {
+        id: usuario.id,
+        nome: usuario.nome,
+        email: usuario.email,
+        tipo: usuario.tipo,
+        razaoSocial: usuario.razaoSocial,
+        cnpj: usuario.cnpj,
+        categoria: usuario.categoria
+      }
+    });
+  } catch (error) {
+    console.error("Erro no login:", error);
+    res.status(500).json({
+      erro: "Erro interno no servidor."
     });
   }
-
-  const senhaValida = await bcrypt.compare(
-    senha,
-    usuario.senha
-  );
-
-  if (!senhaValida) {
-    return res.status(401).json({
-      erro: "E-mail ou senha inválidos."
-    });
-  }
-
-  const token = jwt.sign(
-    {
-      id: usuario.id,
-      tipo: usuario.tipo
-    },
-    process.env.JWT_SECRET || "ecojj-dev-secret",
-    {
-      expiresIn: "2h"
-    }
-  );
-
-  res.json({
-    mensagem: "Login realizado.",
-    token,
-    usuario: {
-      id: usuario.id,
-      nome: usuario.nome,
-      email: usuario.email,
-      tipo: usuario.tipo
-    }
-  });
-
 });
 
 router.get("/me", autenticarToken, (req, res) => {
-  const usuario = usuarios.find(
-    (item) => item.id === req.usuario.id
-  );
+  try {
+    const usuario = usuarios.find(
+      (item) => item.id === req.usuario.id
+    );
 
-  if (!usuario) {
-    return res.status(404).json({
-      erro: "Usuário não encontrado."
+    if (!usuario) {
+      return res.status(404).json({
+        erro: "Usuário não encontrado."
+      });
+    }
+
+    res.json({
+      usuario: {
+        id: usuario.id,
+        nome: usuario.nome,
+        email: usuario.email,
+        tipo: usuario.tipo,
+        razaoSocial: usuario.razaoSocial,
+        cnpj: usuario.cnpj,
+        categoria: usuario.categoria
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      erro: "Erro interno no servidor."
     });
   }
-
-  res.json({
-    usuario: {
-      id: usuario.id,
-      nome: usuario.nome,
-      email: usuario.email,
-      tipo: usuario.tipo
-    }
-  });
 });
 
 module.exports = router;

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { materiais } from "../data/mockData";
+import { materiais as mockMateriais } from "../data/mockData";
 
-function Dashboard({ onMaterialClick, onPublicar }) {
+function Dashboard({ materiais = mockMateriais, onMaterialClick, onPublicar }) {
   const [busca, setBusca] = useState("");
   const [categoria, setCategoria] = useState("Todos");
 
