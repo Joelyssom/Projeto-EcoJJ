@@ -1,99 +1,268 @@
+import { useState } from "react";
+import { getImageUrl } from "../services/api";
+
 function MaterialDetalhes({
   material,
+  usuarioLogado,
   onVoltar,
-  onInteresse
+  onInteresse,
+  onAbrirChat,
+  onExcluir
 }) {
+  const [propostaColeta, setPropostaColeta] = useState("");
+  const [mostrarModalInteresse, setMostrarModalInteresse] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
 
   if (!material) return null;
 
+  const isDono =
+    usuarioLogado &&
+    (usuarioLogado.id === material.usuario_id ||
+      usuarioLogado.nome === material.usuario);
+
+  const fotoUrl = material.imagem ? getImageUrl(material.imagem) : null;
+
+  async function confirmarInteresse() {
+    setErro("");
+    setEnviando(true);
+    try {
+      if (onInteresse) {
+        await onInteresse(material, propostaColeta);
+      }
+      setMostrarModalInteresse(false);
+    } catch (err) {
+      setErro(err.message || "Erro ao demonstrar interesse.");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   return (
     <div className="page-container">
-
-      <button
-        className="back-button"
-        onClick={onVoltar}
-      >
+      <button className="back-button" onClick={onVoltar}>
         ← Voltar para materiais
       </button>
 
-      <div className="detail-layout">
+      {erro && (
+        <div
+          style={{
+            background: "#ffebee",
+            color: "var(--danger)",
+            padding: "12px",
+            borderRadius: "8px",
+            marginBottom: "15px",
+            fontWeight: "bold"
+          }}
+        >
+          ⚠️ {erro}
+        </div>
+      )}
 
-        <div className="detail-image">
-          {material.imagem}
+      <div className="detail-layout">
+        <div className="detail-image" style={{ background: "#f8f9fa", overflow: "hidden" }}>
+          {fotoUrl ? (
+            <img
+              src={fotoUrl}
+              alt={material.titulo || material.material}
+              style={{
+                width: "100%",
+                height: "100%",
+                maxHeight: "360px",
+                objectFit: "contain",
+                borderRadius: "10px"
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                height: "260px",
+                color: "var(--primary)"
+              }}
+            >
+              <span style={{ fontSize: "64px" }}>♻️</span>
+              <span style={{ fontSize: "16px", fontWeight: "bold", marginTop: "8px" }}>
+                {material.categoria}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="detail-content">
-
-          <span className="badge">
-            {material.categoria}
-          </span>
-
-          <h1>{material.material}</h1>
-
-          <div className="detail-quantity">
-            {material.quantidade}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span className="badge">{material.categoria}</span>
+            <span
+              className="status"
+              style={{
+                background:
+                  material.status === "reservado"
+                    ? "#fff8e1"
+                    : material.status === "concluido"
+                    ? "#ede7f6"
+                    : undefined,
+                color:
+                  material.status === "reservado"
+                    ? "#f57f17"
+                    : material.status === "concluido"
+                    ? "#512da8"
+                    : undefined
+              }}
+            >
+              {material.status === "reservado"
+                ? "Reservado"
+                : material.status === "concluido"
+                ? "Coletado / Finalizado"
+                : "Disponível"}
+            </span>
           </div>
 
-          <p>
-            {material.descricao}
+          <h1>{material.titulo || material.material}</h1>
+
+          <div className="detail-quantity">{material.quantidade}</div>
+
+          <p style={{ whiteSpace: "pre-line", lineHeight: "1.6" }}>
+            {material.descricao || "Sem descrição adicional informada pelo anunciante."}
           </p>
 
           <div className="detail-info">
-
             <div>
               <span>Estado</span>
-              <strong>{material.estado}</strong>
+              <strong>{material.estado || "Bom"}</strong>
             </div>
 
             <div>
               <span>Localização</span>
-              <strong>{material.localizacao}</strong>
-            </div>
-
-            <div>
-              <span>Distância aproximada</span>
-              <strong>{material.distancia}</strong>
+              <strong>{material.localizacao || "João Pessoa - PB"}</strong>
             </div>
 
             <div>
               <span>Forma de coleta</span>
-              <strong>{material.coleta}</strong>
+              <strong>{material.forma_coleta || material.coleta || "A combinar"}</strong>
             </div>
 
+            <div>
+              <span>Publicado em</span>
+              <strong>
+                {material.criadoEm
+                  ? new Date(material.criadoEm).toLocaleDateString("pt-BR")
+                  : "Recentemente"}
+              </strong>
+            </div>
           </div>
 
           <div className="seller-card">
-
             <div className="seller-avatar">
-              {material.tipoUsuario === "Empresa"
-                ? "🏢"
-                : "👤"}
+              {material.tipoUsuario === "Empresa" ? "🏢" : "👤"}
             </div>
 
             <div>
               <strong>{material.usuario}</strong>
-
               <span>
                 {material.tipoUsuario}
-
-                {material.verificada &&
-                  " · Empresa verificada"}
+                {material.verificada && " · Empresa verificada"}
               </span>
             </div>
-
           </div>
 
-          <button
-            className="primary-button full-button"
-            onClick={onInteresse}
-          >
-            Tenho interesse
-          </button>
+          {isDono ? (
+            <div style={{ marginTop: "20px", display: "flex", gap: "10px" }}>
+              <button
+                type="button"
+                className="danger-small"
+                style={{ padding: "12px 20px", fontSize: "14px" }}
+                onClick={() => {
+                  if (window.confirm("Deseja realmente excluir este anúncio?")) {
+                    onExcluir(material.id);
+                  }
+                }}
+              >
+                🗑️ Excluir meu anúncio
+              </button>
+            </div>
+          ) : (
+            <div style={{ marginTop: "20px", display: "flex", gap: "10px" }}>
+              <button
+                className="primary-button"
+                style={{ flex: 1 }}
+                onClick={() => setMostrarModalInteresse(true)}
+                disabled={material.status !== "disponivel"}
+              >
+                {material.status === "disponivel"
+                  ? "🤝 Tenho interesse"
+                  : "Anúncio indisponível"}
+              </button>
 
+              <button
+                className="secondary-button"
+                style={{ flex: 1 }}
+                onClick={() => onAbrirChat(material)}
+              >
+                💬 Conversar no chat
+              </button>
+            </div>
+          )}
         </div>
-
       </div>
 
+      {mostrarModalInteresse && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "rgba(0,0,0,0.5)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 9999
+          }}
+        >
+          <div
+            className="auth-card"
+            style={{ maxWidth: "450px", width: "90%", margin: 0 }}
+          >
+            <h3>Manifestar Interesse</h3>
+            <p style={{ fontSize: "13px", color: "var(--text-light)", margin: "8px 0 16px" }}>
+              Envie sua proposta de coleta para <strong>{material.usuario}</strong> sobre{" "}
+              <strong>{material.titulo || material.material}</strong>.
+            </p>
+
+            <label>Como você pretende realizar a coleta?</label>
+            <input
+              type="text"
+              placeholder="Ex.: Posso buscar amanhã às 15h em Manaíra"
+              value={propostaColeta}
+              onChange={(e) => setPropostaColeta(e.target.value)}
+              style={{ marginBottom: "15px" }}
+            />
+
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button
+                className="secondary-button"
+                style={{ flex: 1 }}
+                onClick={() => setMostrarModalInteresse(false)}
+                disabled={enviando}
+              >
+                Cancelar
+              </button>
+              <button
+                className="primary-button"
+                style={{ flex: 1 }}
+                onClick={confirmarInteresse}
+                disabled={enviando}
+              >
+                {enviando ? "Enviando..." : "Confirmar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

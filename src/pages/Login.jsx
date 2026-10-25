@@ -1,4 +1,5 @@
 import { useState } from "react";
+import api from "../services/api";
 
 function Login({ onLogin, onCadastro }) {
   const [email, setEmail] = useState("");
@@ -12,28 +13,14 @@ function Login({ onLogin, onCadastro }) {
     setCarregando(true);
 
     try {
-      const resposta = await fetch("http://localhost:3001/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ email, senha })
-      });
-
-      const dados = await resposta.json();
-
-      if (!resposta.ok) {
-        setErro(dados.erro || "Erro ao fazer login.");
-        setCarregando(false);
-        return;
-      }
+      const dados = await api.post("/auth/login", { email, senha });
 
       localStorage.setItem("ecojj_token", dados.token);
       localStorage.setItem("ecojj_usuario", JSON.stringify(dados.usuario));
 
       onLogin(dados.usuario);
-    } catch {
-      setErro("Não foi possível conectar ao servidor EcoJJ.");
+    } catch (err) {
+      setErro(err.message || "Erro ao fazer login.");
     } finally {
       setCarregando(false);
     }

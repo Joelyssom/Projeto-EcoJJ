@@ -1,4 +1,5 @@
 import { useState } from "react";
+import api from "../services/api";
 
 function Cadastro({ onCadastro, onVoltar }) {
   const [nome, setNome] = useState("");
@@ -31,29 +32,12 @@ function Cadastro({ onCadastro, onVoltar }) {
     }
 
     try {
-      const resposta = await fetch(
-        "http://localhost:3001/api/auth/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(dados)
-        }
-      );
-
-      const resultado = await resposta.json();
-
-      if (!resposta.ok) {
-        setErro(resultado.erro || "Erro ao realizar cadastro.");
-        setCarregando(false);
-        return;
-      }
+      await api.post("/auth/register", dados);
 
       alert("Conta criada com sucesso! Faça login para continuar.");
       onCadastro();
-    } catch {
-      setErro("Não foi possível conectar ao servidor.");
+    } catch (err) {
+      setErro(err.message || "Não foi possível realizar o cadastro.");
     } finally {
       setCarregando(false);
     }
@@ -94,7 +78,7 @@ function Cadastro({ onCadastro, onVoltar }) {
               className={tipo === "comum" ? "selected" : ""}
               onClick={() => setTipo("comum")}
             >
-              👤 Pessoa
+              👤 Pessoa Física / Autônomo
             </button>
 
             <button
@@ -102,7 +86,7 @@ function Cadastro({ onCadastro, onVoltar }) {
               className={tipo === "empresa" ? "selected" : ""}
               onClick={() => setTipo("empresa")}
             >
-              🏢 Empresa
+              🏢 Empresa / Cooperativa
             </button>
           </div>
 
@@ -132,7 +116,7 @@ function Cadastro({ onCadastro, onVoltar }) {
           <input
             id="cad-senha"
             type="password"
-            placeholder="••••••••"
+            placeholder="•••••••• (mínimo 6 caracteres)"
             value={senha}
             onChange={(e) => setSenha(e.target.value)}
             required
@@ -140,11 +124,11 @@ function Cadastro({ onCadastro, onVoltar }) {
 
           {tipo === "empresa" && (
             <>
-              <label htmlFor="cad-razao">Razão Social</label>
+              <label htmlFor="cad-razao">Razão Social ou Nome do Negócio</label>
               <input
                 id="cad-razao"
                 type="text"
-                placeholder="Nome da Empresa LTDA"
+                placeholder="Ex.: EcoRecicla Cooperativa ou JP Sucatas LTDA"
                 value={razaoSocial}
                 onChange={(e) => setRazaoSocial(e.target.value)}
                 required
@@ -178,9 +162,21 @@ function Cadastro({ onCadastro, onVoltar }) {
                 <option value="Indústria">Indústria / Transformação</option>
                 <option value="Comércio">Comércio / Reuso</option>
                 <option value="ONG / Cooperativa">ONG / Cooperativa</option>
+                <option value="Pequeno Negócio">Pequeno Negócio / Sucata</option>
               </select>
             </>
           )}
+
+          <p
+            style={{
+              fontSize: "12px",
+              color: "var(--text-light)",
+              margin: "12px 0",
+              lineHeight: "1.4"
+            }}
+          >
+            🔒 <strong>Privacidade (LGPD):</strong> Ao cadastrar-se, você concorda que seus dados de contato serão utilizados exclusivamente para viabilizar negociações de reciclagem na plataforma.
+          </p>
 
           <button
             type="submit"

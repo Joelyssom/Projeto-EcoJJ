@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 
 import Login from "./pages/Login";
 import Cadastro from "./pages/Cadastro";
@@ -10,7 +10,7 @@ import Chat from "./pages/Chat";
 import Historico from "./pages/Historico";
 import Perfil from "./pages/Perfil";
 
-import { materiais as mockMateriais } from "./data/mockData";
+import api from "./services/api";
 import "./App.css";
 
 function App() {
@@ -23,85 +23,81 @@ function App() {
       return null;
     }
   });
+
   const [tela, setTela] = useState(() => {
     const token = localStorage.getItem("ecojj_token");
     const usuarioSalvo = localStorage.getItem("ecojj_usuario");
     return token && usuarioSalvo ? "dashboard" : "login";
   });
+
   const [materialSelecionado, setMaterialSelecionado] = useState(null);
-
-  const [listaMateriais, setListaMateriais] = useState(() => {
-    const salvos = localStorage.getItem("ecojj_materiais");
-    return salvos ? JSON.parse(salvos) : mockMateriais;
-  });
-
-  const [listaInteresses, setListaInteresses] = useState(() => {
-    const salvos = localStorage.getItem("ecojj_interesses");
-    return salvos
-      ? JSON.parse(salvos)
-      : [
-          {
-            id: 101,
-            material: "Papelão — 20 kg",
-            solicitante: "Maria demonstrou interesse",
-            coleta: "Buscar",
-            status: "recebido",
-            icone: "📦"
-          },
-          {
-            id: 102,
-            material: "Garrafas PET — 8 kg",
-            solicitante: "Interesse enviado",
-            coleta: "Posso entregar",
-            status: "aguardando",
-            icone: "🧴"
-          }
-        ];
-  });
-
   const [chatMaterial, setChatMaterial] = useState(null);
 
-  useEffect(() => {
-    const token = localStorage.getItem("ecojj_token");
-    if (!token) return;
+  const [listaMateriais, setListaMateriais] = useState([]);
+  const [carregandoMateriais, setCarregandoMateriais] = useState(false);
 
-    fetch("http://localhost:3001/api/auth/me", {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    })
-      .then((res) => {
-        if (!res.ok) {
-          fazerLogout();
-        } else {
-          return res.json();
-        }
-      })
-      .then((data) => {
-        if (data && data.usuario) {
-          setUsuario(data.usuario);
-          localStorage.setItem(
-            "ecojj_usuario",
-            JSON.stringify(data.usuario)
-          );
-        }
-      })
-      .catch(() => {
-        // Keep local session if backend unreachable
-      });
+  const carregarMateriais = useCallback(async () => {
+    try {
+      const data = await api.get("/materiais");
+      setListaMateriais(data);
+    } catch (err) {
+      console.warn("Aviso ao carregar materiais do backend:", err.message);
+    }
   }, []);
 
+  // Validação de sessão no backend e carregamento inicial ao montar
   useEffect(() => {
-    localStorage.setItem("ecojj_materiais", JSON.stringify(listaMateriais));
-  }, [listaMateriais]);
+    let isMounted = true;
+    const token = localStorage.getItem("ecojj_token");
 
+    if (token) {
+      api
+        .get("/auth/me")
+        .then((data) => {
+          if (isMounted && data && data.usuario) {
+            setUsuario(data.usuario);
+            localStorage.setItem("ecojj_usuario", JSON.stringify(data.usuario));
+          }
+        })
+        .catch(() => {
+          if (isMounted) fazerLogout();
+        });
+    }
+
+    setCarregandoMateriais(true);
+    api
+      .get("/materiais")
+      .then((data) => {
+        if (isMounted) {
+          setListaMateriais(data);
+          setCarregandoMateriais(false);
+        }
+      })
+      .catch((err) => {
+        console.warn("Aviso ao carregar materiais:", err.message);
+        if (isMounted) setCarregandoMateriais(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Listener para logout automático caso o token expire (401)
   useEffect(() => {
-    localStorage.setItem("ecojj_interesses", JSON.stringify(listaInteresses));
-  }, [listaInteresses]);
+    function handleUnauthorized() {
+      fazerLogout();
+    }
+    window.addEventListener("ecojj:unauthorized", handleUnauthorized);
+    return () => {
+      window.removeEventListener("ecojj:unauthorized", handleUnauthorized);
+    };
+  }, []);
 
   function fazerLogin(dados) {
     setUsuario(dados);
     setTela("dashboard");
+    carregarMateriais();
   }
 
   function fazerLogout() {
@@ -116,51 +112,38 @@ function App() {
     setTela("detalhes");
   }
 
-  function adicionarMaterial(novoMaterial) {
-    const materialFormatado = {
-      id: Date.now(),
-      material: novoMaterial.material || "Material Diverso",
-      categoria: novoMaterial.categoria || "Outros",
-      quantidade: novoMaterial.quantidade || "A combinar",
-      estado: novoMaterial.estado || "Bom",
-      distancia: "1,2 km",
-      localizacao: novoMaterial.localizacao || "João Pessoa - PB",
-      descricao: novoMaterial.descricao || "Sem descrição informada.",
-      coleta: novoMaterial.coleta || "A combinar",
-      usuario: usuario ? usuario.nome : "Usuário",
-      tipoUsuario:
-        usuario && usuario.tipo === "empresa" ? "Empresa" : "Pessoa",
-      verificada: usuario && usuario.tipo === "empresa",
-      imagem:
-        novoMaterial.categoria === "Papel"
-          ? "📦"
-          : novoMaterial.categoria === "Plástico"
-          ? "🧴"
-          : novoMaterial.categoria === "Metal"
-          ? "🔩"
-          : novoMaterial.categoria === "Vidro"
-          ? "🫙"
-          : "♻️"
-    };
-
-    setListaMateriais([materialFormatado, ...listaMateriais]);
+  function handleMaterialPublicado() {
+    carregarMateriais();
     setTela("dashboard");
   }
 
-  function demonstrarInteresse(material) {
-    if (material) {
-      const novoInteresse = {
-        id: Date.now(),
-        material: `${material.material} — ${material.quantidade}`,
-        solicitante: `Interesse enviado para ${material.usuario}`,
-        coleta: material.coleta,
-        status: "aguardando",
-        icone: material.imagem || "♻️"
-      };
-      setListaInteresses([novoInteresse, ...listaInteresses]);
-      setChatMaterial(material);
+  async function excluirMaterial(id) {
+    try {
+      await api.delete(`/materiais/${id}`);
+      await carregarMateriais();
+      setTela("dashboard");
+    } catch (err) {
+      alert(err.message || "Não foi possível excluir o anúncio.");
     }
-    setTela("chat");
+  }
+
+  async function demonstrarInteresse(material, proposta) {
+    try {
+      await api.post("/interesses", {
+        material_id: material.id,
+        proposta_coleta: proposta
+      });
+      alert("Interesse enviado com sucesso! A proposta foi registrada no banco de dados.");
+      setChatMaterial(material);
+      setTela("interesses");
+    } catch (err) {
+      alert(err.message || "Erro ao manifestar interesse.");
+    }
+  }
+
+  function handleAtualizarUsuario(novoUsuario) {
+    setUsuario(novoUsuario);
+    localStorage.setItem("ecojj_usuario", JSON.stringify(novoUsuario));
   }
 
   if (!usuario) {
@@ -191,7 +174,10 @@ function App() {
 
           <nav className="main-nav">
             <button
-              onClick={() => setTela("dashboard")}
+              onClick={() => {
+                setTela("dashboard");
+                carregarMateriais();
+              }}
               style={{
                 fontWeight: tela === "dashboard" ? "bold" : "normal"
               }}
@@ -218,7 +204,10 @@ function App() {
             </button>
 
             <button
-              onClick={() => setTela("chat")}
+              onClick={() => {
+                setChatMaterial(null);
+                setTela("chat");
+              }}
               style={{ fontWeight: tela === "chat" ? "bold" : "normal" }}
             >
               Mensagens
@@ -255,34 +244,50 @@ function App() {
         {tela === "dashboard" && (
           <Dashboard
             materiais={listaMateriais}
+            carregando={carregandoMateriais}
             onMaterialClick={abrirMaterial}
             onPublicar={() => setTela("publicar")}
           />
         )}
 
         {tela === "publicar" && (
-          <Publicar onPublicar={adicionarMaterial} />
+          <Publicar onPublicar={handleMaterialPublicado} />
         )}
 
         {tela === "detalhes" && (
           <MaterialDetalhes
             material={materialSelecionado}
+            usuarioLogado={usuario}
             onVoltar={() => setTela("dashboard")}
-            onInteresse={() => demonstrarInteresse(materialSelecionado)}
+            onInteresse={demonstrarInteresse}
+            onAbrirChat={(m) => {
+              setChatMaterial(m);
+              setTela("chat");
+            }}
+            onExcluir={excluirMaterial}
           />
         )}
 
         {tela === "interesses" && (
-          <Interesses interesses={listaInteresses} />
+          <Interesses
+            onAbrirChat={(m) => {
+              setChatMaterial(m);
+              setTela("chat");
+            }}
+          />
         )}
 
-        {tela === "chat" && (
-          <Chat material={chatMaterial} usuarioLogado={usuario} />
-        )}
+        {tela === "chat" && <Chat material={chatMaterial} />}
 
         {tela === "historico" && <Historico />}
 
-        {tela === "perfil" && <Perfil usuario={usuario} />}
+        {tela === "perfil" && (
+          <Perfil
+            usuario={usuario}
+            onAtualizarUsuario={handleAtualizarUsuario}
+            onLogout={fazerLogout}
+          />
+        )}
       </main>
     </div>
   );

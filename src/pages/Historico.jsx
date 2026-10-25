@@ -1,70 +1,179 @@
+import { useState, useEffect } from "react";
+import api, { getImageUrl } from "../services/api";
+
 function Historico() {
+  const [itens, setItens] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState("");
+
+  async function carregarHistorico() {
+    setCarregando(true);
+    setErro("");
+    try {
+      const data = await api.get("/historico");
+      setItens(data);
+    } catch (err) {
+      setErro(err.message || "Erro ao consultar histórico.");
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  useEffect(() => {
+    let isMounted = true;
+    api
+      .get("/historico")
+      .then((data) => {
+        if (isMounted) {
+          setItens(data);
+          setCarregando(false);
+        }
+      })
+      .catch((err) => {
+        if (isMounted) {
+          setErro(err.message || "Erro ao consultar histórico.");
+          setCarregando(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  async function avaliarNegociacao(id, nota) {
+    try {
+      await api.post(`/historico/${id}/avaliar`, { avaliacao: nota });
+      await carregarHistorico();
+    } catch (err) {
+      alert(err.message || "Erro ao registrar avaliação.");
+    }
+  }
 
   return (
     <div className="page-container">
-
       <div className="page-title">
+        <span className="badge">📋 Histórico Real</span>
 
-        <span className="badge">
-          📋 Histórico
-        </span>
+        <h1>Meu Histórico de Coletas</h1>
 
-        <h1>Meu histórico</h1>
-
-        <p>
-          Acompanhe seus materiais e negociações.
-        </p>
-
+        <p>Acompanhe suas doações e coletas de materiais concluídas na rede EcoJJ.</p>
       </div>
 
-      <div className="history-card">
-
-        <div className="history-icon">
-          📦
+      {erro && (
+        <div
+          style={{
+            background: "#ffebee",
+            color: "var(--danger)",
+            padding: "12px",
+            borderRadius: "8px",
+            marginBottom: "20px",
+            fontWeight: "bold"
+          }}
+        >
+          ⚠️ {erro}
         </div>
+      )}
 
-        <div>
-          <strong>Papelão — 20 kg</strong>
-
-          <span>
-            Coleta concluída
-          </span>
-
-          <small>
-            Setembro de 2026
-          </small>
+      {carregando ? (
+        <div style={{ textAlign: "center", padding: "40px", color: "var(--text-light)" }}>
+          ⏳ Carregando registros do banco de dados...
         </div>
-
-        <span className="completed">
-          ✓ Concluído
-        </span>
-
-      </div>
-
-      <div className="history-card">
-
-        <div className="history-icon">
-          🧴
+      ) : itens.length === 0 ? (
+        <div
+          style={{
+            background: "white",
+            padding: "40px 20px",
+            borderRadius: "14px",
+            border: "1px solid var(--border)",
+            textAlign: "center"
+          }}
+        >
+          <div style={{ fontSize: "36px", marginBottom: "10px" }}>🌱</div>
+          <h3>Nenhuma coleta concluída ainda</h3>
+          <p style={{ color: "var(--text-light)", marginTop: "6px" }}>
+            Assim que você anunciar e concluir a entrega de um material, ou quando coletar materiais de outros participantes, o registro oficial aparecerá aqui.
+          </p>
         </div>
+      ) : (
+        itens.map((item) => {
+          const fotoUrl = item.imagem ? getImageUrl(item.imagem) : null;
 
-        <div>
-          <strong>Garrafas PET — 8 kg</strong>
+          return (
+            <div className="history-card" key={item.id} style={{ alignItems: "center" }}>
+              <div
+                className="history-icon"
+                style={{
+                  overflow: "hidden",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: "#f0fdf4"
+                }}
+              >
+                {fotoUrl ? (
+                  <img
+                    src={fotoUrl}
+                    alt={item.material}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  <span>♻️</span>
+                )}
+              </div>
 
-          <span>
-            Publicação encerrada
-          </span>
+              <div style={{ flex: 1 }}>
+                <strong>{item.material}</strong>
 
-          <small>
-            Agosto de 2026
-          </small>
-        </div>
+                <span>
+                  {item.papel === "doador"
+                    ? `Coletado por: ${item.receptor}`
+                    : `Doado por: ${item.doador}`}
+                </span>
 
-        <span className="completed">
-          ✓ Concluído
-        </span>
+                <small>
+                  {new Date(item.dataConclusao).toLocaleDateString("pt-BR", {
+                    month: "long",
+                    year: "numeric",
+                    day: "numeric"
+                  })}
+                </small>
+              </div>
 
-      </div>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
+                <span className="completed">✓ Concluído</span>
 
+                {item.avaliacao ? (
+                  <span style={{ fontSize: "13px", color: "#f57f17", fontWeight: "bold" }}>
+                    ⭐ {item.avaliacao} / 5
+                  </span>
+                ) : (
+                  <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                    <span style={{ fontSize: "11px", color: "var(--text-light)" }}>Avaliar:</span>
+                    {[1, 2, 3, 4, 5].map((nota) => (
+                      <button
+                        key={nota}
+                        type="button"
+                        onClick={() => avaliarNegociacao(item.id, nota)}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          cursor: "pointer",
+                          fontSize: "14px",
+                          padding: "1px"
+                        }}
+                        title={`Avaliar com ${nota} estrela(s)`}
+                      >
+                        ⭐
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })
+      )}
     </div>
   );
 }
