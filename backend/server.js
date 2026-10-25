@@ -23,14 +23,18 @@ app.get("/api/status", (req, res) => {
   res.json({
     sucesso: true,
     sistema: "EcoJJ",
-    ambiente: "desenvolvimento"
+    ambiente: process.env.NODE_ENV || "desenvolvimento"
   });
 });
 
 const PORT = process.env.PORT || 3001;
 
-app.listen(PORT, () => {
-  console.log(
-    `EcoJJ API rodando em http://localhost:${PORT}`
-  );
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(
+      `EcoJJ API rodando em http://localhost:${PORT}`
+    );
+  });
+}
+
+module.exports = app;

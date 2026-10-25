@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const { getJwtSecret } = require("../jwtConfig");
 
 function autenticarToken(req, res, next) {
   try {
@@ -19,15 +20,21 @@ function autenticarToken(req, res, next) {
     }
 
     const token = partes[1];
-
-    const segredo = process.env.JWT_SECRET || "ecojj-dev-secret";
+    let segredo;
+    try {
+      segredo = getJwtSecret();
+    } catch (configError) {
+      console.error("Erro na configuração do JWT:", configError.message);
+      return res.status(500).json({
+        erro: "Erro interno no servidor."
+      });
+    }
 
     const usuario = jwt.verify(token, segredo);
-
     req.usuario = usuario;
 
     next();
-  } catch (error) {
+  } catch {
     return res.status(401).json({
       erro: "Token inválido ou expirado."
     });

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-function Chat({ material, usuarioLogado }) {
+function Chat({ material }) {
   const [mensagem, setMensagem] = useState("");
   const [mensagens, setMensagens] = useState([
     {

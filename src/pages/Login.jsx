@@ -32,7 +32,7 @@ function Login({ onLogin, onCadastro }) {
       localStorage.setItem("ecojj_usuario", JSON.stringify(dados.usuario));
 
       onLogin(dados.usuario);
-    } catch (err) {
+    } catch {
       setErro("Não foi possível conectar ao servidor EcoJJ.");
     } finally {
       setCarregando(false);

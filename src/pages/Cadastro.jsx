@@ -52,7 +52,7 @@ function Cadastro({ onCadastro, onVoltar }) {
 
       alert("Conta criada com sucesso! Faça login para continuar.");
       onCadastro();
-    } catch (err) {
+    } catch {
       setErro("Não foi possível conectar ao servidor.");
     } finally {
       setCarregando(false);

@@ -14,8 +14,20 @@ import { materiais as mockMateriais } from "./data/mockData";
 import "./App.css";
 
 function App() {
-  const [tela, setTela] = useState("login");
-  const [usuario, setUsuario] = useState(null);
+  const [usuario, setUsuario] = useState(() => {
+    try {
+      const token = localStorage.getItem("ecojj_token");
+      const usuarioSalvo = localStorage.getItem("ecojj_usuario");
+      return token && usuarioSalvo ? JSON.parse(usuarioSalvo) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [tela, setTela] = useState(() => {
+    const token = localStorage.getItem("ecojj_token");
+    const usuarioSalvo = localStorage.getItem("ecojj_usuario");
+    return token && usuarioSalvo ? "dashboard" : "login";
+  });
   const [materialSelecionado, setMaterialSelecionado] = useState(null);
 
   const [listaMateriais, setListaMateriais] = useState(() => {
@@ -51,42 +63,32 @@ function App() {
 
   useEffect(() => {
     const token = localStorage.getItem("ecojj_token");
-    const usuarioSalvo = localStorage.getItem("ecojj_usuario");
+    if (!token) return;
 
-    if (token && usuarioSalvo) {
-      try {
-        const u = JSON.parse(usuarioSalvo);
-        setUsuario(u);
-        setTela("dashboard");
-
-        fetch("http://localhost:3001/api/auth/me", {
-          headers: {
-            Authorization: `Bearer ${token}`
-          }
-        })
-          .then((res) => {
-            if (!res.ok) {
-              fazerLogout();
-            } else {
-              return res.json();
-            }
-          })
-          .then((data) => {
-            if (data && data.usuario) {
-              setUsuario(data.usuario);
-              localStorage.setItem(
-                "ecojj_usuario",
-                JSON.stringify(data.usuario)
-              );
-            }
-          })
-          .catch(() => {
-            // Keep local session if backend unreachable
-          });
-      } catch (err) {
-        fazerLogout();
+    fetch("http://localhost:3001/api/auth/me", {
+      headers: {
+        Authorization: `Bearer ${token}`
       }
-    }
+    })
+      .then((res) => {
+        if (!res.ok) {
+          fazerLogout();
+        } else {
+          return res.json();
+        }
+      })
+      .then((data) => {
+        if (data && data.usuario) {
+          setUsuario(data.usuario);
+          localStorage.setItem(
+            "ecojj_usuario",
+            JSON.stringify(data.usuario)
+          );
+        }
+      })
+      .catch(() => {
+        // Keep local session if backend unreachable
+      });
   }, []);
 
   useEffect(() => {
