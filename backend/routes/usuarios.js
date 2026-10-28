@@ -1,62 +1,84 @@
+
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const path = require("path");
 const fs = require("fs");
+
 const router = express.Router();
 
-const db = require("../database");
+const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
 
-// 1. Obter perfil com estatísticas calculadas a partir do banco real
-router.get("/perfil", autenticarToken, (req, res) => {
+// Campos públicos do perfil
+const SQL_PERFIL = `
+  SELECT
+    id, nome, email, tipo, razaoSocial, cnpj,
+    categoria, telefone, cidade, estado, bio, criadoEm
+  FROM usuarios
+`;
+
+// 1. Obter perfil e estatísticas
+router.get("/perfil", autenticarToken, async (req, res) => {
   try {
-    const usuarioId = req.usuario.id;
+    const usuarioId = Number(req.usuario.id);
 
-    const usuario = db
-      .prepare(`
-        SELECT id, nome, email, tipo, razaoSocial, cnpj, categoria, telefone, cidade, estado, bio, criadoEm
-        FROM usuarios
-        WHERE id = ?
-      `)
-      .get(usuarioId);
+    const [usuarios] = await pool.execute(
+      `${SQL_PERFIL} WHERE id = ?`,
+      [usuarioId]
+    );
 
-    if (!usuario) {
-      return res.status(404).json({ erro: "Usuário não encontrado." });
+    if (usuarios.length === 0) {
+      return res.status(404).json({
+        erro: "Usuário não encontrado."
+      });
     }
 
-    // Calcula estatísticas reais
-    const contagemPublicacoes = db
-      .prepare("SELECT COUNT(*) AS total FROM materiais WHERE usuario_id = ?")
-      .get(usuarioId).total;
+    const [publicacoes] = await pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM materiais
+       WHERE usuario_id = ?`,
+      [usuarioId]
+    );
 
-    const contagemColetas = db
-      .prepare("SELECT COUNT(*) AS total FROM historico WHERE doador_id = ? OR receptor_id = ?")
-      .get(usuarioId, usuarioId).total;
+    const [coletas] = await pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM historico
+       WHERE doador_id = ? OR receptor_id = ?`,
+      [usuarioId, usuarioId]
+    );
 
-    const mediaObj = db
-      .prepare("SELECT ROUND(AVG(avaliacao), 1) AS media FROM historico WHERE (doador_id = ? OR receptor_id = ?) AND avaliacao IS NOT NULL")
-      .get(usuarioId, usuarioId);
+    const [avaliacoes] = await pool.execute(
+      `SELECT ROUND(AVG(avaliacao), 1) AS media
+       FROM historico
+       WHERE (doador_id = ? OR receptor_id = ?)
+         AND avaliacao IS NOT NULL`,
+      [usuarioId, usuarioId]
+    );
 
-    const mediaAvaliacao = mediaObj && mediaObj.media ? Number(mediaObj.media) : null;
+    const media = avaliacoes[0].media;
 
     return res.json({
-      usuario,
+      usuario: usuarios[0],
       estatisticas: {
-        publicacoes: contagemPublicacoes,
-        coletas: contagemColetas,
-        avaliacao: mediaAvaliacao !== null ? mediaAvaliacao : 5.0
+        publicacoes: Number(publicacoes[0].total),
+        coletas: Number(coletas[0].total),
+        avaliacao: media !== null ? Number(media) : 5.0
       }
     });
   } catch (error) {
-    console.error("Erro ao obter perfil do usuário:", error);
-    return res.status(500).json({ erro: "Erro ao consultar perfil." });
+    console.error("Erro ao obter perfil:", error);
+
+    return res.status(500).json({
+      erro: "Erro ao consultar perfil."
+    });
   }
 });
 
-// 2. Atualizar informações permitidas do perfil
-router.put("/perfil", autenticarToken, (req, res) => {
+// 2. Atualizar informações do perfil
+router.put("/perfil", autenticarToken, async (req, res) => {
   try {
-    const usuarioId = req.usuario.id;
+    const usuarioId = Number(req.usuario.id);
+
     const {
       nome,
       telefone,
@@ -67,181 +89,281 @@ router.put("/perfil", autenticarToken, (req, res) => {
       categoria
     } = req.body;
 
-    if (nome !== undefined && (!nome || typeof nome !== "string" || !nome.trim())) {
-      return res.status(400).json({ erro: "O nome não pode ser vazio." });
+    if (
+      nome !== undefined &&
+      (typeof nome !== "string" || !nome.trim())
+    ) {
+      return res.status(400).json({
+        erro: "O nome não pode ser vazio."
+      });
     }
 
-    const usuarioAtual = db
-      .prepare("SELECT * FROM usuarios WHERE id = ?")
-      .get(usuarioId);
-
-    if (!usuarioAtual) {
-      return res.status(404).json({ erro: "Usuário não encontrado." });
-    }
-
-    const stmt = db.prepare(`
-      UPDATE usuarios
-      SET
-        nome = COALESCE(?, nome),
-        telefone = COALESCE(?, telefone),
-        cidade = COALESCE(?, cidade),
-        estado = COALESCE(?, estado),
-        bio = COALESCE(?, bio),
-        razaoSocial = COALESCE(?, razaoSocial),
-        categoria = COALESCE(?, categoria)
-      WHERE id = ?
-    `);
-
-    stmt.run(
-      nome ? nome.trim() : null,
-      telefone !== undefined ? (telefone ? telefone.trim() : null) : null,
-      cidade !== undefined ? (cidade ? cidade.trim() : null) : null,
-      estado !== undefined ? (estado ? estado.trim() : null) : null,
-      bio !== undefined ? (bio ? bio.trim() : null) : null,
-      usuarioAtual.tipo === "empresa" && razaoSocial ? razaoSocial.trim() : null,
-      usuarioAtual.tipo === "empresa" && categoria ? categoria.trim() : null,
-      usuarioId
+    const [usuarios] = await pool.execute(
+      "SELECT tipo FROM usuarios WHERE id = ?",
+      [usuarioId]
     );
 
-    const atualizado = db
-      .prepare(`
-        SELECT id, nome, email, tipo, razaoSocial, cnpj, categoria, telefone, cidade, estado, bio, criadoEm
-        FROM usuarios
-        WHERE id = ?
-      `)
-      .get(usuarioId);
+    if (usuarios.length === 0) {
+      return res.status(404).json({
+        erro: "Usuário não encontrado."
+      });
+    }
+
+    const tipoUsuario = usuarios[0].tipo;
+
+    const limparTexto = (valor) => {
+      if (typeof valor !== "string") return null;
+      return valor.trim() || null;
+    };
+
+    await pool.execute(
+      `UPDATE usuarios
+       SET
+         nome = COALESCE(?, nome),
+         telefone = COALESCE(?, telefone),
+         cidade = COALESCE(?, cidade),
+         estado = COALESCE(?, estado),
+         bio = COALESCE(?, bio),
+         razaoSocial = COALESCE(?, razaoSocial),
+         categoria = COALESCE(?, categoria)
+       WHERE id = ?`,
+      [
+        nome !== undefined ? nome.trim() : null,
+        telefone !== undefined ? limparTexto(telefone) : null,
+        cidade !== undefined ? limparTexto(cidade) : null,
+        estado !== undefined ? limparTexto(estado) : null,
+        bio !== undefined ? limparTexto(bio) : null,
+        tipoUsuario === "empresa" && razaoSocial !== undefined
+          ? limparTexto(razaoSocial)
+          : null,
+        tipoUsuario === "empresa" && categoria !== undefined
+          ? limparTexto(categoria)
+          : null,
+        usuarioId
+      ]
+    );
+
+    const [atualizados] = await pool.execute(
+      `${SQL_PERFIL} WHERE id = ?`,
+      [usuarioId]
+    );
 
     return res.json({
       mensagem: "Perfil atualizado com sucesso.",
-      usuario: atualizado
+      usuario: atualizados[0]
     });
   } catch (error) {
     console.error("Erro ao atualizar perfil:", error);
-    return res.status(500).json({ erro: "Erro ao atualizar dados do perfil." });
+
+    return res.status(500).json({
+      erro: "Erro ao atualizar dados do perfil."
+    });
   }
 });
 
-// 3. Alteração segura de senha
+// 3. Alterar senha
 router.post("/alterar-senha", autenticarToken, async (req, res) => {
   try {
-    const usuarioId = req.usuario.id;
+    const usuarioId = Number(req.usuario.id);
     const { senhaAtual, novaSenha } = req.body;
 
-    if (!senhaAtual || !novaSenha) {
-      return res.status(400).json({ erro: "Informe a senha atual e a nova senha." });
+    if (
+      typeof senhaAtual !== "string" ||
+      !senhaAtual ||
+      typeof novaSenha !== "string" ||
+      !novaSenha
+    ) {
+      return res.status(400).json({
+        erro: "Informe a senha atual e a nova senha."
+      });
     }
 
-    if (typeof novaSenha !== "string" || novaSenha.length < 6) {
-      return res.status(400).json({ erro: "A nova senha deve ter no mínimo 6 caracteres." });
+    if (novaSenha.length < 6) {
+      return res.status(400).json({
+        erro: "A nova senha deve ter no mínimo 6 caracteres."
+      });
     }
 
-    const usuario = db.prepare("SELECT senha FROM usuarios WHERE id = ?").get(usuarioId);
-    if (!usuario) {
-      return res.status(404).json({ erro: "Usuário não encontrado." });
+    const [usuarios] = await pool.execute(
+      "SELECT senha FROM usuarios WHERE id = ?",
+      [usuarioId]
+    );
+
+    if (usuarios.length === 0) {
+      return res.status(404).json({
+        erro: "Usuário não encontrado."
+      });
     }
 
-    const valida = await bcrypt.compare(senhaAtual, usuario.senha);
-    if (!valida) {
-      return res.status(401).json({ erro: "Senha atual incorreta." });
+    const senhaValida = await bcrypt.compare(
+      senhaAtual,
+      usuarios[0].senha
+    );
+
+    if (!senhaValida) {
+      return res.status(401).json({
+        erro: "Senha atual incorreta."
+      });
     }
 
     const novaHash = await bcrypt.hash(novaSenha, 10);
-    db.prepare("UPDATE usuarios SET senha = ? WHERE id = ?").run(novaHash, usuarioId);
 
-    return res.json({ mensagem: "Senha alterada com sucesso." });
+    await pool.execute(
+      "UPDATE usuarios SET senha = ? WHERE id = ?",
+      [novaHash, usuarioId]
+    );
+
+    return res.json({
+      mensagem: "Senha alterada com sucesso."
+    });
   } catch (error) {
     console.error("Erro ao alterar senha:", error);
-    return res.status(500).json({ erro: "Erro ao atualizar senha." });
+
+    return res.status(500).json({
+      erro: "Erro ao atualizar senha."
+    });
   }
 });
 
-// 4. LGPD - Portabilidade de dados (exportação de todos os dados do titular)
-router.get("/meus-dados", autenticarToken, (req, res) => {
+// 4. Exportar dados pessoais (LGPD)
+router.get("/meus-dados", autenticarToken, async (req, res) => {
   try {
-    const usuarioId = req.usuario.id;
+    const usuarioId = Number(req.usuario.id);
 
-    const perfil = db
-      .prepare(`
-        SELECT id, nome, email, tipo, razaoSocial, cnpj, categoria, telefone, cidade, estado, bio, criadoEm
-        FROM usuarios WHERE id = ?
-      `)
-      .get(usuarioId);
+    const [perfis] = await pool.execute(
+      `${SQL_PERFIL} WHERE id = ?`,
+      [usuarioId]
+    );
 
-    const publicacoes = db
-      .prepare("SELECT * FROM materiais WHERE usuario_id = ?")
-      .all(usuarioId);
+    if (perfis.length === 0) {
+      return res.status(404).json({
+        erro: "Usuário não encontrado."
+      });
+    }
 
-    const interesses = db
-      .prepare("SELECT * FROM interesses WHERE interessado_id = ?")
-      .all(usuarioId);
+    const [publicacoes] = await pool.execute(
+      "SELECT * FROM materiais WHERE usuario_id = ?",
+      [usuarioId]
+    );
 
-    const transacoes = db
-      .prepare("SELECT * FROM historico WHERE doador_id = ? OR receptor_id = ?")
-      .all(usuarioId, usuarioId);
+    const [interesses] = await pool.execute(
+      "SELECT * FROM interesses WHERE interessado_id = ?",
+      [usuarioId]
+    );
+
+    const [transacoes] = await pool.execute(
+      `SELECT * FROM historico
+       WHERE doador_id = ? OR receptor_id = ?`,
+      [usuarioId, usuarioId]
+    );
 
     return res.json({
       termo: "Exportação de Dados Pessoais (LGPD Art. 18, V)",
       geradoEm: new Date().toISOString(),
-      titular: perfil,
+      titular: perfis[0],
       publicacoes,
       interesses,
       transacoes
     });
   } catch (error) {
-    console.error("Erro ao exportar dados LGPD:", error);
-    return res.status(500).json({ erro: "Erro ao gerar exportação de dados." });
+    console.error("Erro ao exportar dados:", error);
+
+    return res.status(500).json({
+      erro: "Erro ao gerar exportação de dados."
+    });
   }
 });
 
-// 5. LGPD - Direito à exclusão da conta e dados
+// 5. Excluir conta e dados associados
 router.delete("/conta", autenticarToken, async (req, res) => {
   try {
-    const usuarioId = req.usuario.id;
+    const usuarioId = Number(req.usuario.id);
     const { senha } = req.body;
 
-    if (!senha) {
-      return res.status(400).json({ erro: "Informe sua senha para confirmar a exclusão da conta." });
+    if (typeof senha !== "string" || !senha) {
+      return res.status(400).json({
+        erro: "Informe sua senha para confirmar a exclusão da conta."
+      });
     }
 
-    const usuario = db.prepare("SELECT senha FROM usuarios WHERE id = ?").get(usuarioId);
-    if (!usuario) {
-      return res.status(404).json({ erro: "Usuário não encontrado." });
+    const [usuarios] = await pool.execute(
+      "SELECT senha FROM usuarios WHERE id = ?",
+      [usuarioId]
+    );
+
+    if (usuarios.length === 0) {
+      return res.status(404).json({
+        erro: "Usuário não encontrado."
+      });
     }
 
-    const senhaCorreta = await bcrypt.compare(senha, usuario.senha);
+    const senhaCorreta = await bcrypt.compare(
+      senha,
+      usuarios[0].senha
+    );
+
     if (!senhaCorreta) {
-      return res.status(401).json({ erro: "Senha incorreta. Não foi possível excluir a conta." });
+      return res.status(401).json({
+        erro: "Senha incorreta. Não foi possível excluir a conta."
+      });
     }
 
-    // Busca imagens de materiais criados pelo usuário para limpeza segura
-    const imagens = db
-      .prepare(`
-        SELECT mi.caminho
-        FROM material_imagens mi
-        JOIN materiais m ON mi.material_id = m.id
-        WHERE m.usuario_id = ?
-      `)
-      .all(usuarioId);
+    // Guarda os caminhos das imagens antes de excluir os registros
+    const [imagens] = await pool.execute(
+      `SELECT mi.caminho
+       FROM material_imagens mi
+       JOIN materiais m ON mi.material_id = m.id
+       WHERE m.usuario_id = ?`,
+      [usuarioId]
+    );
 
-    imagens.forEach((img) => {
+    // As chaves estrangeiras CASCADE limpam os registros dependentes
+    const [resultado] = await pool.execute(
+      "DELETE FROM usuarios WHERE id = ?",
+      [usuarioId]
+    );
+
+    if (resultado.affectedRows === 0) {
+      return res.status(404).json({
+        erro: "Usuário não encontrado."
+      });
+    }
+
+    // Remove apenas arquivos dentro da pasta uploads
+    const pastaUploads = path.resolve(__dirname, "..", "uploads");
+
+    for (const imagem of imagens) {
       try {
-        const nomeArquivo = path.basename(img.caminho);
-        const caminhoAbsoluto = path.join(__dirname, "..", "uploads", nomeArquivo);
-        if (fs.existsSync(caminhoAbsoluto)) {
+        const nomeArquivo = path.basename(imagem.caminho);
+        const caminhoAbsoluto = path.resolve(
+          pastaUploads,
+          nomeArquivo
+        );
+
+        if (
+          path.dirname(caminhoAbsoluto) === pastaUploads &&
+          fs.existsSync(caminhoAbsoluto) &&
+          fs.statSync(caminhoAbsoluto).isFile()
+        ) {
           fs.unlinkSync(caminhoAbsoluto);
         }
-      } catch {}
-    });
-
-    // Exclui usuário (tabelas dependentes serão limpas por CASCADE)
-    db.prepare("DELETE FROM usuarios WHERE id = ?").run(usuarioId);
+      } catch (erroArquivo) {
+        console.error(
+          "Não foi possível remover uma imagem:",
+          erroArquivo.message
+        );
+      }
+    }
 
     return res.json({
       mensagem: "Sua conta e todos os dados associados foram excluídos com sucesso."
     });
   } catch (error) {
-    console.error("Erro ao excluir conta LGPD:", error);
-    return res.status(500).json({ erro: "Erro ao excluir conta." });
+    console.error("Erro ao excluir conta:", error);
+
+    return res.status(500).json({
+      erro: "Erro ao excluir conta."
+    });
   }
 });
 

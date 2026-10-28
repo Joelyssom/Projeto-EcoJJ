@@ -1,137 +1,90 @@
+
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-
 const router = express.Router();
-const db = require("../database");
+
+const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
 const { getJwtSecret } = require("../jwtConfig");
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function obterSegredoJWT() {
+  return getJwtSecret();
+}
 
 router.post("/register", async (req, res) => {
   try {
-    const {
-      nome,
-      email,
-      senha,
-      tipo,
-      razaoSocial,
-      cnpj,
-      categoria
-    } = req.body;
+    const { nome, email, senha, tipo, razaoSocial, cnpj } = req.body;
 
     if (!nome || !email || !senha || !tipo) {
       return res.status(400).json({
-        erro: "Preencha todos os campos obrigatórios."
+        erro: "Preencha nome, email, senha e tipo de usuário.",
       });
     }
 
-    if (
-      typeof nome !== "string" || !nome.trim() ||
-      typeof email !== "string" || !email.trim() ||
-      typeof senha !== "string" || !senha ||
-      typeof tipo !== "string" || !tipo.trim()
-    ) {
+    if (!["comum", "empresa"].includes(tipo)) {
       return res.status(400).json({
-        erro: "Preencha todos os campos obrigatórios com dados válidos."
+        erro: "Tipo de usuário inválido.",
       });
     }
 
-    const tipoNormalizado = tipo.trim().toLowerCase();
-    if (tipoNormalizado !== "comum" && tipoNormalizado !== "empresa") {
+    if (tipo === "empresa" && (!razaoSocial || !cnpj)) {
       return res.status(400).json({
-        erro: "Tipo de conta inválido. Deve ser 'comum' ou 'empresa'."
+        erro: "Empresas devem informar razão social e CNPJ.",
       });
     }
 
     const emailNormalizado = email.trim().toLowerCase();
-    if (!EMAIL_REGEX.test(emailNormalizado)) {
-      return res.status(400).json({
-        erro: "Formato de e-mail inválido."
-      });
-    }
 
-    if (senha.length < 6) {
-      return res.status(400).json({
-        erro: "A senha deve ter no mínimo 6 caracteres."
-      });
-    }
+    const [usuariosExistentes] = await pool.execute(
+      "SELECT id FROM usuarios WHERE LOWER(email) = ? LIMIT 1",
+      [emailNormalizado]
+    );
 
-    let razaoSocialFinal = null;
-    let cnpjFinal = null;
-    let categoriaFinal = null;
-
-    if (tipoNormalizado === "empresa") {
-      if (
-        !razaoSocial || typeof razaoSocial !== "string" || !razaoSocial.trim() ||
-        !cnpj || typeof cnpj !== "string" || !cnpj.trim()
-      ) {
-        return res.status(400).json({
-          erro: "Razão social e CNPJ são obrigatórios para conta empresarial."
-        });
-      }
-      razaoSocialFinal = razaoSocial.trim();
-      cnpjFinal = cnpj.trim();
-      categoriaFinal = categoria && typeof categoria === "string" && categoria.trim()
-        ? categoria.trim()
-        : "Reciclagem";
-    }
-
-    const usuarioExistente = db
-      .prepare("SELECT id FROM usuarios WHERE LOWER(email) = ?")
-      .get(emailNormalizado);
-
-    if (usuarioExistente) {
+    if (usuariosExistentes.length > 0) {
       return res.status(409).json({
-        erro: "Este e-mail já está cadastrado."
+        erro: "Este email já está cadastrado.",
       });
     }
 
     const senhaHash = await bcrypt.hash(senha, 10);
 
-    const stmt = db.prepare(`
-      INSERT INTO usuarios (nome, email, senha, tipo, razaoSocial, cnpj, categoria)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    const resultado = stmt.run(
-      nome.trim(),
-      emailNormalizado,
-      senhaHash,
-      tipoNormalizado,
-      razaoSocialFinal,
-      cnpjFinal,
-      categoriaFinal
+    const [resultado] = await pool.execute(
+      `INSERT INTO usuarios
+        (nome, email, senha, tipo, razaoSocial, cnpj)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        nome.trim(),
+        emailNormalizado,
+        senhaHash,
+        tipo,
+        razaoSocial || null,
+        cnpj || null,
+      ]
     );
-
-    const novoId = Number(resultado.lastInsertRowid);
 
     return res.status(201).json({
       mensagem: "Usuário cadastrado com sucesso.",
       usuario: {
-        id: novoId,
+        id: resultado.insertId,
         nome: nome.trim(),
         email: emailNormalizado,
-        tipo: tipoNormalizado,
-        razaoSocial: razaoSocialFinal,
-        cnpj: cnpjFinal,
-        categoria: categoriaFinal
-      }
+        tipo,
+        razaoSocial: razaoSocial || null,
+        cnpj: cnpj || null,
+      },
     });
   } catch (error) {
-    if (
-      error.code === "SQLITE_CONSTRAINT_UNIQUE" ||
-      (error.message && error.message.includes("UNIQUE constraint failed"))
-    ) {
+    console.error("Erro no cadastro:", error.message);
+
+    if (error.code === "ER_DUP_ENTRY") {
       return res.status(409).json({
-        erro: "Este e-mail já está cadastrado."
+        erro: "Este email já está cadastrado.",
       });
     }
 
-    console.error("Erro no cadastro:", error);
     return res.status(500).json({
-      erro: "Erro interno no servidor."
+      erro: "Erro interno ao cadastrar usuário.",
     });
   }
 });
@@ -140,103 +93,83 @@ router.post("/login", async (req, res) => {
   try {
     const { email, senha } = req.body;
 
-    if (!email || !senha || typeof email !== "string" || typeof senha !== "string" || !email.trim() || !senha) {
+    if (!email || !senha) {
       return res.status(400).json({
-        erro: "Informe e-mail e senha."
+        erro: "Informe email e senha.",
       });
     }
 
-    const emailNormalizado = email.trim().toLowerCase();
+    const [usuarios] = await pool.execute(
+      `SELECT id, nome, email, senha, tipo
+       FROM usuarios
+       WHERE LOWER(email) = ?
+       LIMIT 1`,
+      [email.trim().toLowerCase()]
+    );
 
-    const usuario = db
-      .prepare("SELECT * FROM usuarios WHERE LOWER(email) = ?")
-      .get(emailNormalizado);
-
-    if (!usuario) {
+    if (usuarios.length === 0) {
       return res.status(401).json({
-        erro: "E-mail ou senha inválidos."
+        erro: "Email ou senha inválidos.",
       });
     }
 
-    const senhaValida = await bcrypt.compare(senha, usuario.senha);
+    const usuario = usuarios[0];
+    const senhaCorreta = await bcrypt.compare(senha, usuario.senha);
 
-    if (!senhaValida) {
+    if (!senhaCorreta) {
       return res.status(401).json({
-        erro: "E-mail ou senha inválidos."
-      });
-    }
-
-    let segredo;
-    try {
-      segredo = getJwtSecret();
-    } catch (configError) {
-      console.error("Erro na configuração do JWT:", configError.message);
-      return res.status(500).json({
-        erro: "Erro interno no servidor."
+        erro: "Email ou senha inválidos.",
       });
     }
 
     const token = jwt.sign(
-      {
-        id: usuario.id,
-        tipo: usuario.tipo
-      },
-      segredo,
-      {
-        expiresIn: "24h"
-      }
+      { id: usuario.id, tipo: usuario.tipo },
+      obterSegredoJWT(),
+      { expiresIn: "24h" }
     );
 
     return res.json({
-      mensagem: "Login realizado.",
+      mensagem: "Login realizado com sucesso.",
       token,
       usuario: {
         id: usuario.id,
         nome: usuario.nome,
         email: usuario.email,
         tipo: usuario.tipo,
-        razaoSocial: usuario.razaoSocial,
-        cnpj: usuario.cnpj,
-        categoria: usuario.categoria
-      }
+      },
     });
   } catch (error) {
-    console.error("Erro no login:", error);
+    console.error("Erro no login:", error.message);
+
     return res.status(500).json({
-      erro: "Erro interno no servidor."
+      erro: "Erro interno ao realizar login.",
     });
   }
 });
 
-router.get("/me", autenticarToken, (req, res) => {
+router.get("/me", autenticarToken, async (req, res) => {
   try {
-    const usuario = db
-      .prepare(
-        "SELECT id, nome, email, tipo, razaoSocial, cnpj, categoria FROM usuarios WHERE id = ?"
-      )
-      .get(req.usuario.id);
+    const [usuarios] = await pool.execute(
+      `SELECT id, nome, email, tipo, razaoSocial, cnpj,
+              categoria, telefone, cidade, estado, bio, criadoEm
+       FROM usuarios
+       WHERE id = ?
+       LIMIT 1`,
+      [req.usuario.id]
+    );
 
-    if (!usuario) {
+    if (usuarios.length === 0) {
       return res.status(404).json({
-        erro: "Usuário não encontrado."
+        erro: "Usuário não encontrado.",
       });
     }
 
-    return res.json({
-      usuario: {
-        id: usuario.id,
-        nome: usuario.nome,
-        email: usuario.email,
-        tipo: usuario.tipo,
-        razaoSocial: usuario.razaoSocial,
-        cnpj: usuario.cnpj,
-        categoria: usuario.categoria
-      }
-    });
+    return res.json({ usuario: usuarios[0] });
   } catch (error) {
-    console.error("Erro ao buscar usuário logado:", error);
+    console.error("Erro ao buscar usuário:", error.message);
+
     return res.status(500).json({
-      erro: "Erro interno no servidor."
+      erro: "Erro interno ao buscar usuário.",
     });
   }
 });
