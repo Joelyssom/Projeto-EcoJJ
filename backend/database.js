@@ -1,4 +1,5 @@
 
+
 require("dotenv").config();
 
 const mysql = require("mysql2/promise");
@@ -137,26 +138,18 @@ async function inicializarBanco() {
       ) ENGINE=InnoDB
     `);
 
+    // Tabela usada para recuperar a senha por código enviado por email.
     await connection.query(`
-      CREATE TABLE IF NOT EXISTS historico (
+      CREATE TABLE IF NOT EXISTS recuperacao_senha (
         id INT AUTO_INCREMENT PRIMARY KEY,
-        material_id INT NULL,
-        titulo_material VARCHAR(255) NOT NULL,
-        doador_id INT NOT NULL,
-        receptor_id INT NOT NULL,
-        status VARCHAR(50) NOT NULL DEFAULT 'concluido',
-        dataConclusao DATETIME DEFAULT CURRENT_TIMESTAMP,
-        avaliacao INT NULL,
-        comentario TEXT,
-        INDEX idx_historico_participantes (doador_id, receptor_id),
-        CONSTRAINT fk_historico_material
-          FOREIGN KEY (material_id) REFERENCES materiais(id)
-          ON DELETE SET NULL,
-        CONSTRAINT fk_historico_doador
-          FOREIGN KEY (doador_id) REFERENCES usuarios(id)
-          ON DELETE CASCADE,
-        CONSTRAINT fk_historico_receptor
-          FOREIGN KEY (receptor_id) REFERENCES usuarios(id)
+        usuario_id INT NOT NULL,
+        codigo_hash VARCHAR(64) NOT NULL,
+        expira_em DATETIME NOT NULL,
+        tentativas INT NOT NULL DEFAULT 0,
+        criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_recuperacao_usuario (usuario_id),
+        CONSTRAINT fk_recuperacao_usuario
+          FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
           ON DELETE CASCADE
       ) ENGINE=InnoDB
     `);
