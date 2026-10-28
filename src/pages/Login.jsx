@@ -1,7 +1,8 @@
+
 import { useState } from "react";
 import api from "../services/api";
 
-function Login({ onLogin, onCadastro }) {
+function Login({ onLogin, onCadastro, onRecuperarSenha }) {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [carregando, setCarregando] = useState(false);
@@ -46,7 +47,7 @@ function Login({ onLogin, onCadastro }) {
               color: "var(--danger)",
               marginBottom: "15px",
               fontSize: "14px",
-              fontWeight: "bold"
+              fontWeight: "bold",
             }}
           >
             ⚠️ {erro}
@@ -73,6 +74,24 @@ function Login({ onLogin, onCadastro }) {
             onChange={(e) => setSenha(e.target.value)}
             required
           />
+
+          <div style={{ textAlign: "right", margin: "10px 0 18px" }}>
+            <button
+              type="button"
+              onClick={() => onRecuperarSenha?.(email)}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                color: "var(--primary)",
+                cursor: "pointer",
+                fontSize: "14px",
+                fontWeight: "600",
+              }}
+            >
+              Esqueceu sua senha?
+            </button>
+          </div>
 
           <button
             type="submit"

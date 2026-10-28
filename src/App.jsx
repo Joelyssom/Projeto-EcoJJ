@@ -1,3 +1,4 @@
+
 import { useState, useEffect, useCallback } from "react";
 
 import Login from "./pages/Login";
@@ -13,12 +14,59 @@ import Perfil from "./pages/Perfil";
 import api from "./services/api";
 import "./App.css";
 
+// Componente temporário de Recuperação de Senha embutido para evitar erros de ficheiro em falta
+function RecuperarSenha({ onVoltar }) {
+  const [email, setEmail] = useState("");
+  const [enviado, setEnviado] = useState(false);
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    setEnviado(true);
+  }
+
+  return (
+    <div className="auth-container" style={{ padding: "40px", maxWidth: "400px", margin: "0 auto", textAlign: "center" }}>
+      <h2>Recuperar Senha</h2>
+      {enviado ? (
+        <div>
+          <p style={{ color: "green", margin: "20px 0" }}>
+            Se o e-mail estiver cadastrado, enviaremos instruções de recuperação.
+          </p>
+          <button onClick={onVoltar} className="btn-voltar">
+            Voltar para o Login
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "15px", marginTop: "20px" }}>
+          <input
+            type="email"
+            placeholder="Digite seu e-mail cadastrado"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            style={{ padding: "10px", borderRadius: "5px", border: "1px solid #ccc" }}
+          />
+          <button type="submit" style={{ padding: "10px", backgroundColor: "#2e7d32", color: "#fff", border: "none", borderRadius: "5px", cursor: "pointer" }}>
+            Enviar Instruções
+          </button>
+          <button type="button" onClick={onVoltar} style={{ background: "none", border: "none", color: "#555", cursor: "pointer" }}>
+            Voltar
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [usuario, setUsuario] = useState(() => {
     try {
       const token = localStorage.getItem("ecojj_token");
       const usuarioSalvo = localStorage.getItem("ecojj_usuario");
-      return token && usuarioSalvo ? JSON.parse(usuarioSalvo) : null;
+
+      return token && usuarioSalvo
+        ? JSON.parse(usuarioSalvo)
+        : null;
     } catch {
       return null;
     }
@@ -27,6 +75,7 @@ function App() {
   const [tela, setTela] = useState(() => {
     const token = localStorage.getItem("ecojj_token");
     const usuarioSalvo = localStorage.getItem("ecojj_usuario");
+
     return token && usuarioSalvo ? "dashboard" : "login";
   });
 
@@ -41,11 +90,20 @@ function App() {
       const data = await api.get("/materiais");
       setListaMateriais(data);
     } catch (err) {
-      console.warn("Aviso ao carregar materiais do backend:", err.message);
+      console.warn(
+        "Aviso ao carregar materiais do backend:",
+        err.message
+      );
     }
   }, []);
 
-  // Validação de sessão no backend e carregamento inicial ao montar
+  function fazerLogout() {
+    localStorage.removeItem("ecojj_token");
+    localStorage.removeItem("ecojj_usuario");
+    setUsuario(null);
+    setTela("login");
+  }
+
   useEffect(() => {
     let isMounted = true;
     const token = localStorage.getItem("ecojj_token");
@@ -56,15 +114,21 @@ function App() {
         .then((data) => {
           if (isMounted && data && data.usuario) {
             setUsuario(data.usuario);
-            localStorage.setItem("ecojj_usuario", JSON.stringify(data.usuario));
+            localStorage.setItem(
+              "ecojj_usuario",
+              JSON.stringify(data.usuario)
+            );
           }
         })
         .catch(() => {
-          if (isMounted) fazerLogout();
+          if (isMounted) {
+            fazerLogout();
+          }
         });
     }
 
     setCarregandoMateriais(true);
+
     api
       .get("/materiais")
       .then((data) => {
@@ -75,7 +139,10 @@ function App() {
       })
       .catch((err) => {
         console.warn("Aviso ao carregar materiais:", err.message);
-        if (isMounted) setCarregandoMateriais(false);
+
+        if (isMounted) {
+          setCarregandoMateriais(false);
+        }
       });
 
     return () => {
@@ -83,14 +150,21 @@ function App() {
     };
   }, []);
 
-  // Listener para logout automático caso o token expire (401)
   useEffect(() => {
     function handleUnauthorized() {
       fazerLogout();
     }
-    window.addEventListener("ecojj:unauthorized", handleUnauthorized);
+
+    window.addEventListener(
+      "ecojj:unauthorized",
+      handleUnauthorized
+    );
+
     return () => {
-      window.removeEventListener("ecojj:unauthorized", handleUnauthorized);
+      window.removeEventListener(
+        "ecojj:unauthorized",
+        handleUnauthorized
+      );
     };
   }, []);
 
@@ -98,13 +172,6 @@ function App() {
     setUsuario(dados);
     setTela("dashboard");
     carregarMateriais();
-  }
-
-  function fazerLogout() {
-    localStorage.removeItem("ecojj_token");
-    localStorage.removeItem("ecojj_usuario");
-    setUsuario(null);
-    setTela("login");
   }
 
   function abrirMaterial(material) {
@@ -131,9 +198,13 @@ function App() {
     try {
       await api.post("/interesses", {
         material_id: material.id,
-        proposta_coleta: proposta
+        proposta_coleta: proposta,
       });
-      alert("Interesse enviado com sucesso! A proposta foi registrada no banco de dados.");
+
+      alert(
+        "Interesse enviado com sucesso! A proposta foi registrada no banco de dados."
+      );
+
       setChatMaterial(material);
       setTela("interesses");
     } catch (err) {
@@ -143,9 +214,14 @@ function App() {
 
   function handleAtualizarUsuario(novoUsuario) {
     setUsuario(novoUsuario);
-    localStorage.setItem("ecojj_usuario", JSON.stringify(novoUsuario));
+
+    localStorage.setItem(
+      "ecojj_usuario",
+      JSON.stringify(novoUsuario)
+    );
   }
 
+  // Telas de autenticação e recuperação de senha
   if (!usuario) {
     if (tela === "cadastro") {
       return (
@@ -156,10 +232,19 @@ function App() {
       );
     }
 
+    if (tela === "recuperar-senha") {
+      return (
+        <RecuperarSenha
+          onVoltar={() => setTela("login")}
+        />
+      );
+    }
+
     return (
       <Login
         onLogin={fazerLogin}
         onCadastro={() => setTela("cadastro")}
+        onRecuperarSenha={() => setTela("recuperar-senha")}
       />
     );
   }
@@ -168,7 +253,10 @@ function App() {
     <div className="app">
       <header className="main-header">
         <div className="header-content">
-          <button className="logo" onClick={() => setTela("dashboard")}>
+          <button
+            className="logo"
+            onClick={() => setTela("dashboard")}
+          >
             <span>♻️</span> EcoJJ
           </button>
 
@@ -179,7 +267,7 @@ function App() {
                 carregarMateriais();
               }}
               style={{
-                fontWeight: tela === "dashboard" ? "bold" : "normal"
+                fontWeight: tela === "dashboard" ? "bold" : "normal",
               }}
             >
               Início
@@ -188,7 +276,7 @@ function App() {
             <button
               onClick={() => setTela("publicar")}
               style={{
-                fontWeight: tela === "publicar" ? "bold" : "normal"
+                fontWeight: tela === "publicar" ? "bold" : "normal",
               }}
             >
               Publicar
@@ -197,7 +285,7 @@ function App() {
             <button
               onClick={() => setTela("interesses")}
               style={{
-                fontWeight: tela === "interesses" ? "bold" : "normal"
+                fontWeight: tela === "interesses" ? "bold" : "normal",
               }}
             >
               Interesses
@@ -208,7 +296,9 @@ function App() {
                 setChatMaterial(null);
                 setTela("chat");
               }}
-              style={{ fontWeight: tela === "chat" ? "bold" : "normal" }}
+              style={{
+                fontWeight: tela === "chat" ? "bold" : "normal",
+              }}
             >
               Mensagens
             </button>
@@ -216,7 +306,7 @@ function App() {
             <button
               onClick={() => setTela("historico")}
               style={{
-                fontWeight: tela === "historico" ? "bold" : "normal"
+                fontWeight: tela === "historico" ? "bold" : "normal",
               }}
             >
               Histórico
@@ -224,7 +314,9 @@ function App() {
 
             <button
               onClick={() => setTela("perfil")}
-              style={{ fontWeight: tela === "perfil" ? "bold" : "normal" }}
+              style={{
+                fontWeight: tela === "perfil" ? "bold" : "normal",
+              }}
             >
               Perfil
             </button>
@@ -233,7 +325,10 @@ function App() {
           <div className="header-user">
             <span>Olá, {usuario.nome}</span>
 
-            <button className="logout-button" onClick={fazerLogout}>
+            <button
+              className="logout-button"
+              onClick={fazerLogout}
+            >
               Sair
             </button>
           </div>
@@ -260,8 +355,8 @@ function App() {
             usuarioLogado={usuario}
             onVoltar={() => setTela("dashboard")}
             onInteresse={demonstrarInteresse}
-            onAbrirChat={(m) => {
-              setChatMaterial(m);
+            onAbrirChat={(material) => {
+              setChatMaterial(material);
               setTela("chat");
             }}
             onExcluir={excluirMaterial}
@@ -270,14 +365,16 @@ function App() {
 
         {tela === "interesses" && (
           <Interesses
-            onAbrirChat={(m) => {
-              setChatMaterial(m);
+            onAbrirChat={(material) => {
+              setChatMaterial(material);
               setTela("chat");
             }}
           />
         )}
 
-        {tela === "chat" && <Chat material={chatMaterial} />}
+        {tela === "chat" && (
+          <Chat material={chatMaterial} />
+        )}
 
         {tela === "historico" && <Historico />}
 
