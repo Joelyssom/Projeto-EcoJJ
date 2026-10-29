@@ -10,53 +10,10 @@ import Interesses from "./pages/Interesses";
 import Chat from "./pages/Chat";
 import Historico from "./pages/Historico";
 import Perfil from "./pages/Perfil";
+import RecuperarSenha from "./pages/recuperasenha";
 
 import api from "./services/api";
 import "./App.css";
-
-// Componente temporário de Recuperação de Senha embutido para evitar erros de ficheiro em falta
-function RecuperarSenha({ onVoltar }) {
-  const [email, setEmail] = useState("");
-  const [enviado, setEnviado] = useState(false);
-
-  function handleSubmit(e) {
-    e.preventDefault();
-    setEnviado(true);
-  }
-
-  return (
-    <div className="auth-container" style={{ padding: "40px", maxWidth: "400px", margin: "0 auto", textAlign: "center" }}>
-      <h2>Recuperar Senha</h2>
-      {enviado ? (
-        <div>
-          <p style={{ color: "green", margin: "20px 0" }}>
-            Se o e-mail estiver cadastrado, enviaremos instruções de recuperação.
-          </p>
-          <button onClick={onVoltar} className="btn-voltar">
-            Voltar para o Login
-          </button>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "15px", marginTop: "20px" }}>
-          <input
-            type="email"
-            placeholder="Digite seu e-mail cadastrado"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            style={{ padding: "10px", borderRadius: "5px", border: "1px solid #ccc" }}
-          />
-          <button type="submit" style={{ padding: "10px", backgroundColor: "#2e7d32", color: "#fff", border: "none", borderRadius: "5px", cursor: "pointer" }}>
-            Enviar Instruções
-          </button>
-          <button type="button" onClick={onVoltar} style={{ background: "none", border: "none", color: "#555", cursor: "pointer" }}>
-            Voltar
-          </button>
-        </form>
-      )}
-    </div>
-  );
-}
 
 function App() {
   const [usuario, setUsuario] = useState(() => {
@@ -81,9 +38,10 @@ function App() {
 
   const [materialSelecionado, setMaterialSelecionado] = useState(null);
   const [chatMaterial, setChatMaterial] = useState(null);
+  const [emailRecuperacao, setEmailRecuperacao] = useState("");
 
   const [listaMateriais, setListaMateriais] = useState([]);
-  const [carregandoMateriais, setCarregandoMateriais] = useState(false);
+  const [carregandoMateriais, setCarregandoMateriais] = useState(true);
 
   const carregarMateriais = useCallback(async () => {
     try {
@@ -126,8 +84,6 @@ function App() {
           }
         });
     }
-
-    setCarregandoMateriais(true);
 
     api
       .get("/materiais")
@@ -235,6 +191,7 @@ function App() {
     if (tela === "recuperar-senha") {
       return (
         <RecuperarSenha
+          emailInicial={emailRecuperacao}
           onVoltar={() => setTela("login")}
         />
       );
@@ -244,7 +201,10 @@ function App() {
       <Login
         onLogin={fazerLogin}
         onCadastro={() => setTela("cadastro")}
-        onRecuperarSenha={() => setTela("recuperar-senha")}
+        onRecuperarSenha={(emailPreenchido) => {
+          setEmailRecuperacao(emailPreenchido || "");
+          setTela("recuperar-senha");
+        }}
       />
     );
   }

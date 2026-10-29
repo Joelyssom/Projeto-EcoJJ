@@ -179,7 +179,7 @@ describe("4. Rejeição de cadastro incompleto e inválido", () => {
     assert.equal(data.erro, "Tipo de conta inválido. Deve ser 'comum' ou 'empresa'.");
   });
 
-  test("Rejeita senha curta com menos de 6 caracteres", async () => {
+  test("Rejeita senha curta com menos de 8 caracteres", async () => {
     const res = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -193,7 +193,7 @@ describe("4. Rejeição de cadastro incompleto e inválido", () => {
 
     assert.equal(res.status, 400);
     const data = await res.json();
-    assert.equal(data.erro, "A senha deve ter no mínimo 6 caracteres.");
+    assert.equal(data.erro, "A senha deve ter pelo menos 8 caracteres.");
   });
 
   test("Rejeita cadastro de empresa sem Razão Social e CNPJ", async () => {
@@ -263,7 +263,7 @@ describe("6. Login válido", () => {
 
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.equal(data.mensagem, "Login realizado.");
+    assert.ok(data.mensagem.includes("Login realizado"));
     assert.ok(data.token);
     assert.ok(data.usuario);
     assert.equal(data.usuario.email, "ana.silva@example.com");

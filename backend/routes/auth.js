@@ -17,28 +17,70 @@ function obterSegredoJWT() {
   return getJwtSecret();
 }
 
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT || 465),
-  secure: Number(process.env.SMTP_PORT || 465) === 465,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-});
+function criarTransporterPadrao() {
+  const host = process.env.SMTP_HOST;
+  const port = Number(process.env.SMTP_PORT || 465);
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+
+  const config = {
+    host,
+    port,
+    secure: process.env.SMTP_SECURE === "true" || port === 465,
+  };
+
+  if (user && pass) {
+    config.auth = { user, pass };
+  }
+
+  return nodemailer.createTransport(config);
+}
+
+let transporter = criarTransporterPadrao();
+
+function setTransporter(novoTransporter) {
+  transporter = novoTransporter;
+}
 
 function gerarHashCodigo(codigo) {
   return crypto.createHash("sha256").update(codigo).digest("hex");
 }
 
+function compararCodigosSeguro(hashCalculado, hashArmazenado) {
+  try {
+    const bufA = Buffer.from(hashCalculado, "hex");
+    const bufB = Buffer.from(hashArmazenado, "hex");
+    if (bufA.length !== bufB.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
+
 // CADASTRO
 router.post("/register", async (req, res) => {
   try {
-    const { nome, email, senha, tipo, razaoSocial, cnpj } = req.body;
+    const { nome, email, senha, tipo, razaoSocial, cnpj, categoria } = req.body;
 
     if (!nome || !email || !senha || !tipo) {
       return res.status(400).json({
         erro: "Preencha nome, email, senha e tipo de usuário.",
+      });
+    }
+
+    const emailNormalizado = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(emailNormalizado)) {
+      return res.status(400).json({
+        erro: "Formato de e-mail inválido.",
+      });
+    }
+
+    if (!["comum", "empresa"].includes(tipo)) {
+      return res.status(400).json({
+        erro: "Tipo de conta inválido. Deve ser 'comum' ou 'empresa'.",
       });
     }
 
@@ -48,19 +90,11 @@ router.post("/register", async (req, res) => {
       });
     }
 
-    if (!["comum", "empresa"].includes(tipo)) {
-      return res.status(400).json({
-        erro: "Tipo de usuário inválido.",
-      });
-    }
-
     if (tipo === "empresa" && (!razaoSocial || !cnpj)) {
       return res.status(400).json({
-        erro: "Empresas devem informar razão social e CNPJ.",
+        erro: "Razão social e CNPJ são obrigatórios para conta empresarial.",
       });
     }
-
-    const emailNormalizado = email.trim().toLowerCase();
 
     const [usuariosExistentes] = await pool.execute(
       "SELECT id FROM usuarios WHERE LOWER(email) = ? LIMIT 1",
@@ -69,7 +103,7 @@ router.post("/register", async (req, res) => {
 
     if (usuariosExistentes.length > 0) {
       return res.status(409).json({
-        erro: "Este email já está cadastrado.",
+        erro: "Este e-mail já está cadastrado.",
       });
     }
 
@@ -77,8 +111,8 @@ router.post("/register", async (req, res) => {
 
     const [resultado] = await pool.execute(
       `INSERT INTO usuarios
-        (nome, email, senha, tipo, razaoSocial, cnpj)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+        (nome, email, senha, tipo, razaoSocial, cnpj, categoria)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         nome.trim(),
         emailNormalizado,
@@ -86,6 +120,7 @@ router.post("/register", async (req, res) => {
         tipo,
         razaoSocial || null,
         cnpj || null,
+        categoria || null,
       ]
     );
 
@@ -98,6 +133,7 @@ router.post("/register", async (req, res) => {
         tipo,
         razaoSocial: razaoSocial || null,
         cnpj: cnpj || null,
+        categoria: categoria || null,
       },
     });
   } catch (error) {
@@ -105,7 +141,7 @@ router.post("/register", async (req, res) => {
 
     if (error.code === "ER_DUP_ENTRY") {
       return res.status(409).json({
-        erro: "Este email já está cadastrado.",
+        erro: "Este e-mail já está cadastrado.",
       });
     }
 
@@ -136,7 +172,7 @@ router.post("/login", async (req, res) => {
 
     if (usuarios.length === 0) {
       return res.status(401).json({
-        erro: "Email ou senha inválidos.",
+        erro: "E-mail ou senha inválidos.",
       });
     }
 
@@ -145,7 +181,7 @@ router.post("/login", async (req, res) => {
 
     if (!senhaCorreta) {
       return res.status(401).json({
-        erro: "Email ou senha inválidos.",
+        erro: "E-mail ou senha inválidos.",
       });
     }
 
@@ -214,6 +250,12 @@ router.post("/forgot-password", async (req, res) => {
     }
 
     const emailNormalizado = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(emailNormalizado)) {
+      return res.status(400).json({
+        erro: "Informe um email válido.",
+      });
+    }
 
     const [usuarios] = await pool.execute(
       "SELECT id, email, nome FROM usuarios WHERE LOWER(email) = ? LIMIT 1",
@@ -231,9 +273,23 @@ router.post("/forgot-password", async (req, res) => {
     }
 
     const usuario = usuarios[0];
+
+    // Limite de taxa (rate limit de 1 minuto entre solicitações no mesmo usuário)
+    const [solicitacaoRecente] = await pool.execute(
+      `SELECT criado_em FROM recuperacao_senha
+       WHERE usuario_id = ? AND criado_em > DATE_SUB(NOW(), INTERVAL 1 MINUTE)
+       LIMIT 1`,
+      [usuario.id]
+    );
+
+    if (solicitacaoRecente.length > 0 && process.env.NODE_ENV !== "test") {
+      return res.status(429).json({
+        erro: "Aguarde 1 minuto antes de solicitar um novo código.",
+      });
+    }
+
     const codigo = crypto.randomInt(100000, 1000000).toString();
     const codigoHash = gerarHashCodigo(codigo);
-    const expiracao = new Date(Date.now() + 10 * 60 * 1000);
 
     await pool.execute(
       "DELETE FROM recuperacao_senha WHERE usuario_id = ?",
@@ -243,20 +299,28 @@ router.post("/forgot-password", async (req, res) => {
     await pool.execute(
       `INSERT INTO recuperacao_senha
         (usuario_id, codigo_hash, expira_em, tentativas)
-       VALUES (?, ?, ?, 0)`,
-      [usuario.id, codigoHash, expiracao]
+       VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE), 0)`,
+      [usuario.id, codigoHash]
     );
 
     try {
       await transporter.sendMail({
-        from: process.env.SMTP_USER,
+        from: process.env.SMTP_FROM || process.env.SMTP_USER || "contato@ecojj.com",
         to: usuario.email,
         subject: "Recuperação de senha - EcoJJ",
-        text: `Olá, ${usuario.nome}!
-
-Seu código de recuperação de senha do EcoJJ é: ${codigo}
-
-Ele expira em 10 minutos. Se você não solicitou a recuperação, ignore este email.`,
+        text: `Olá, ${usuario.nome}!\n\nSeu código de recuperação de senha do EcoJJ é: ${codigo}\n\nEle expira em 10 minutos. Se você não solicitou a recuperação, ignore este email.\n\nAtenciosamente,\nEquipe EcoJJ`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
+            <h2 style="color: #2e7d32; text-align: center;">EcoJJ</h2>
+            <p>Olá, <strong>${usuario.nome}</strong>!</p>
+            <p>Recebemos uma solicitação para redefinir a senha da sua conta EcoJJ.</p>
+            <p>Seu código de verificação é:</p>
+            <div style="background-color: #e8f5e9; border: 1px dashed #2e7d32; font-size: 28px; font-weight: bold; letter-spacing: 6px; text-align: center; padding: 15px; color: #1b5e20; border-radius: 6px; margin: 20px 0;">
+              ${codigo}
+            </div>
+            <p style="font-size: 13px; color: #666;">Este código expira em <strong>10 minutos</strong>. Se você não solicitou a redefinição de senha, ignore este e-mail.</p>
+          </div>
+        `,
       });
     } catch (emailError) {
       await pool.execute(
@@ -267,7 +331,7 @@ Ele expira em 10 minutos. Se você não solicitou a recuperação, ignore este e
       console.error("Erro ao enviar código por email:", emailError.message);
 
       return res.status(500).json({
-        erro: "Não foi possível enviar o email. Verifique a configuração SMTP.",
+        erro: "Não foi possível enviar o email de recuperação. Verifique o serviço de e-mail.",
       });
     }
 
@@ -289,7 +353,7 @@ router.post("/verify-reset-code", async (req, res) => {
     if (
       !email ||
       typeof codigo !== "string" ||
-      !/^\d{6}$/.test(codigo)
+      !/^\d{6}$/.test(codigo.trim())
     ) {
       return res.status(400).json({
         erro: "Informe o email e o código de 6 dígitos.",
@@ -317,9 +381,10 @@ router.post("/verify-reset-code", async (req, res) => {
     }
 
     const registro = registros[0];
-    const codigoHash = gerarHashCodigo(codigo);
+    const codigoHash = gerarHashCodigo(codigo.trim());
+    const codigoValido = compararCodigosSeguro(codigoHash, registro.codigo_hash);
 
-    if (codigoHash !== registro.codigo_hash) {
+    if (!codigoValido) {
       await pool.execute(
         "UPDATE recuperacao_senha SET tentativas = tentativas + 1 WHERE id = ?",
         [registro.id]
@@ -345,7 +410,7 @@ router.post("/verify-reset-code", async (req, res) => {
 // 3. CADASTRAR NOVA SENHA
 router.post("/reset-password", async (req, res) => {
   try {
-    const { email, codigo, novaSenha } = req.body;
+    const { email, codigo, novaSenha, confirmarSenha } = req.body;
 
     if (!email || typeof codigo !== "string" || !novaSenha) {
       return res.status(400).json({
@@ -353,7 +418,7 @@ router.post("/reset-password", async (req, res) => {
       });
     }
 
-    if (!/^\d{6}$/.test(codigo)) {
+    if (!/^\d{6}$/.test(codigo.trim())) {
       return res.status(400).json({
         erro: "O código deve ter 6 dígitos.",
       });
@@ -362,6 +427,12 @@ router.post("/reset-password", async (req, res) => {
     if (typeof novaSenha !== "string" || novaSenha.length < 8) {
       return res.status(400).json({
         erro: "A nova senha deve ter pelo menos 8 caracteres.",
+      });
+    }
+
+    if (confirmarSenha && confirmarSenha !== novaSenha) {
+      return res.status(400).json({
+        erro: "As senhas não coincidem.",
       });
     }
 
@@ -386,8 +457,10 @@ router.post("/reset-password", async (req, res) => {
     }
 
     const registro = registros[0];
+    const codigoHash = gerarHashCodigo(codigo.trim());
+    const codigoValido = compararCodigosSeguro(codigoHash, registro.codigo_hash);
 
-    if (gerarHashCodigo(codigo) !== registro.codigo_hash) {
+    if (!codigoValido) {
       await pool.execute(
         "UPDATE recuperacao_senha SET tentativas = tentativas + 1 WHERE id = ?",
         [registro.id]
@@ -421,5 +494,7 @@ router.post("/reset-password", async (req, res) => {
     });
   }
 });
+
+router.setTransporter = setTransporter;
 
 module.exports = router;

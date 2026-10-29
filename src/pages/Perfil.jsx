@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import api from "../services/api";
 
 function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
@@ -33,34 +33,12 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
   const [mensagemSucesso, setMensagemSucesso] = useState("");
   const [erro, setErro] = useState("");
 
-  const carregarPerfil = useCallback(async () => {
-    setCarregando(true);
-    setErro("");
-    try {
-      const data = await api.get("/usuarios/perfil");
-      setDadosPerfil(data.usuario);
-      setEstatisticas(data.estatisticas);
-
-      setNome(data.usuario.nome || "");
-      setTelefone(data.usuario.telefone || "");
-      setCidade(data.usuario.cidade || "");
-      setEstado(data.usuario.estado || "");
-      setBio(data.usuario.bio || "");
-      setRazaoSocial(data.usuario.razaoSocial || "");
-      setCategoria(data.usuario.categoria || "");
-    } catch (err) {
-      setErro(err.message || "Erro ao carregar perfil.");
-    } finally {
-      setCarregando(false);
-    }
-  }, []);
-
   useEffect(() => {
-    let isMounted = true;
-    api
-      .get("/usuarios/perfil")
-      .then((data) => {
-        if (!isMounted) return;
+    let ativo = true;
+    (async () => {
+      try {
+        const data = await api.get("/usuarios/perfil");
+        if (!ativo) return;
         setDadosPerfil(data.usuario);
         setEstatisticas(data.estatisticas);
 
@@ -71,17 +49,18 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
         setBio(data.usuario.bio || "");
         setRazaoSocial(data.usuario.razaoSocial || "");
         setCategoria(data.usuario.categoria || "");
-        setCarregando(false);
-      })
-      .catch((err) => {
-        if (isMounted) {
-          setErro(err.message || "Erro ao carregar perfil.");
+      } catch (err) {
+        if (!ativo) return;
+        setErro(err.message || "Erro ao carregar perfil.");
+      } finally {
+        if (ativo) {
           setCarregando(false);
         }
-      });
+      }
+    })();
 
     return () => {
-      isMounted = false;
+      ativo = false;
     };
   }, []);
 
