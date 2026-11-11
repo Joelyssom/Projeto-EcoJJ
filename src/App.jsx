@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Login from "./pages/Login";
 import Cadastro from "./pages/Cadastro";
 import Dashboard from "./pages/Dashboard";
-import Publicar from "./pages/Publicar";
+import * as PublicarModule from "./pages/Publicar";
 import MaterialDetalhes from "./pages/MaterialDetalhes";
 import Interesses from "./pages/Interesses";
 import Chat from "./pages/Chat";
@@ -15,15 +15,15 @@ import RecuperarSenha from "./pages/recuperasenha";
 import api from "./services/api";
 import "./App.css";
 
+const Publicar = PublicarModule.default || PublicarModule.Publicar;
+
 function App() {
   const [usuario, setUsuario] = useState(() => {
     try {
       const token = localStorage.getItem("ecojj_token");
       const usuarioSalvo = localStorage.getItem("ecojj_usuario");
 
-      return token && usuarioSalvo
-        ? JSON.parse(usuarioSalvo)
-        : null;
+      return token && usuarioSalvo ? JSON.parse(usuarioSalvo) : null;
     } catch {
       return null;
     }
@@ -48,16 +48,16 @@ function App() {
       const data = await api.get("/materiais");
       setListaMateriais(data);
     } catch (err) {
-      console.warn(
-        "Aviso ao carregar materiais do backend:",
-        err.message
-      );
+      console.warn("Aviso ao carregar materiais do backend:", err.message);
+    } finally {
+      setCarregandoMateriais(false);
     }
   }, []);
 
   function fazerLogout() {
     localStorage.removeItem("ecojj_token");
     localStorage.removeItem("ecojj_usuario");
+
     setUsuario(null);
     setTela("login");
   }
@@ -72,6 +72,7 @@ function App() {
         .then((data) => {
           if (isMounted && data && data.usuario) {
             setUsuario(data.usuario);
+
             localStorage.setItem(
               "ecojj_usuario",
               JSON.stringify(data.usuario)
@@ -79,11 +80,11 @@ function App() {
           }
         })
         .catch(() => {
-          if (isMounted) {
-            fazerLogout();
-          }
+          if (isMounted) fazerLogout();
         });
     }
+
+    setCarregandoMateriais(true);
 
     api
       .get("/materiais")
@@ -111,16 +112,10 @@ function App() {
       fazerLogout();
     }
 
-    window.addEventListener(
-      "ecojj:unauthorized",
-      handleUnauthorized
-    );
+    window.addEventListener("ecojj:unauthorized", handleUnauthorized);
 
     return () => {
-      window.removeEventListener(
-        "ecojj:unauthorized",
-        handleUnauthorized
-      );
+      window.removeEventListener("ecojj:unauthorized", handleUnauthorized);
     };
   }, []);
 
@@ -177,7 +172,6 @@ function App() {
     );
   }
 
-  // Telas de autenticação e recuperação de senha
   if (!usuario) {
     if (tela === "cadastro") {
       return (
@@ -305,7 +299,7 @@ function App() {
           />
         )}
 
-        {tela === "publicar" && (
+        {tela === "publicar" && Publicar && (
           <Publicar onPublicar={handleMaterialPublicado} />
         )}
 

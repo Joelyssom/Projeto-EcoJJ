@@ -14,12 +14,27 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+  function obterDados(resposta) {
+    return resposta?.data ?? resposta;
+  }
+
+  function obterMensagemErro(err, mensagemPadrao) {
+    return (
+      err.response?.data?.erro ||
+      err.response?.data?.mensagem ||
+      err.message ||
+      mensagemPadrao
+    );
+  }
+
   async function enviarCodigo(e) {
     if (e && e.preventDefault) e.preventDefault();
+
     setErro("");
     setMensagem("");
 
     const emailLimpo = email.trim().toLowerCase();
+
     if (!emailLimpo || !emailRegex.test(emailLimpo)) {
       setErro("Informe um e-mail válido.");
       return;
@@ -32,14 +47,22 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
         email: emailLimpo,
       });
 
+      const dados = obterDados(resposta);
+
       setMensagem(
-        resposta.mensagem ||
-          resposta.message ||
+        dados?.mensagem ||
+          dados?.message ||
           "Se o e-mail estiver cadastrado, você receberá um código de recuperação."
       );
+
       setEtapa(2);
     } catch (err) {
-      setErro(err.message || "Não foi possível solicitar o código de recuperação.");
+      setErro(
+        obterMensagemErro(
+          err,
+          "Não foi possível solicitar o código de recuperação."
+        )
+      );
     } finally {
       setCarregando(false);
     }
@@ -47,10 +70,12 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
 
   async function verificarCodigo(e) {
     e.preventDefault();
+
     setErro("");
     setMensagem("");
 
     const codigoLimpo = codigo.trim();
+
     if (!/^\d{6}$/.test(codigoLimpo)) {
       setErro("O código de recuperação deve ter 6 dígitos numéricos.");
       return;
@@ -64,14 +89,22 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
         codigo: codigoLimpo,
       });
 
+      const dados = obterDados(resposta);
+
       setMensagem(
-        resposta.mensagem ||
-          resposta.message ||
+        dados?.mensagem ||
+          dados?.message ||
           "Código verificado. Você pode cadastrar uma nova senha."
       );
+
       setEtapa(3);
     } catch (err) {
-      setErro(err.message || "Código inválido, expirado ou limite de tentativas atingido.");
+      setErro(
+        obterMensagemErro(
+          err,
+          "Código inválido, expirado ou limite de tentativas atingido."
+        )
+      );
     } finally {
       setCarregando(false);
     }
@@ -79,6 +112,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
 
   async function redefinirSenha(e) {
     e.preventDefault();
+
     setErro("");
     setMensagem("");
 
@@ -102,14 +136,22 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
         confirmarSenha,
       });
 
+      const dados = obterDados(resposta);
+
       setMensagem(
-        resposta.mensagem ||
-          resposta.message ||
+        dados?.mensagem ||
+          dados?.message ||
           "Senha alterada com sucesso! Faça login com sua nova senha."
       );
+
       setEtapa(4);
     } catch (err) {
-      setErro(err.message || "Não foi possível alterar a senha.");
+      setErro(
+        obterMensagemErro(
+          err,
+          "Não foi possível alterar a senha."
+        )
+      );
     } finally {
       setCarregando(false);
     }
@@ -125,10 +167,17 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
         <h1>Recuperar senha</h1>
 
         <p className="auth-description">
-          {etapa === 1 && "Informe seu e-mail para receber o código de recuperação."}
-          {etapa === 2 && "Digite o código de seis dígitos enviado ao seu e-mail."}
-          {etapa === 3 && "Crie uma nova senha para sua conta."}
-          {etapa === 4 && "Sua senha foi atualizada com sucesso!"}
+          {etapa === 1 &&
+            "Informe seu e-mail para receber o código de recuperação."}
+
+          {etapa === 2 &&
+            "Digite o código de seis dígitos enviado ao seu e-mail."}
+
+          {etapa === 3 &&
+            "Crie uma nova senha para sua conta."}
+
+          {etapa === 4 &&
+            "Sua senha foi atualizada com sucesso!"}
         </p>
 
         {erro && (
@@ -163,7 +212,10 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
 
         {etapa === 1 && (
           <form onSubmit={enviarCodigo}>
-            <label htmlFor="recuperar-email">E-mail cadastrado</label>
+            <label htmlFor="recuperar-email">
+              E-mail cadastrado
+            </label>
+
             <input
               id="recuperar-email"
               type="email"
@@ -186,7 +238,10 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
 
         {etapa === 2 && (
           <form onSubmit={verificarCodigo}>
-            <label htmlFor="recuperar-codigo">Código de recuperação (6 dígitos)</label>
+            <label htmlFor="recuperar-codigo">
+              Código de recuperação (6 dígitos)
+            </label>
+
             <input
               id="recuperar-codigo"
               type="text"
@@ -225,6 +280,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
                 type="button"
                 className="secondary-button"
                 style={{ flex: 1 }}
+                disabled={carregando}
                 onClick={() => {
                   setEtapa(1);
                   setErro("");
@@ -239,7 +295,10 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
 
         {etapa === 3 && (
           <form onSubmit={redefinirSenha}>
-            <label htmlFor="nova-senha">Nova senha</label>
+            <label htmlFor="nova-senha">
+              Nova senha
+            </label>
+
             <input
               id="nova-senha"
               type="password"
@@ -251,9 +310,13 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
               required
             />
 
-            <label htmlFor="confirmar-senha" style={{ marginTop: 10 }}>
+            <label
+              htmlFor="confirmar-senha"
+              style={{ marginTop: 10 }}
+            >
               Confirmar nova senha
             </label>
+
             <input
               id="confirmar-senha"
               type="password"
@@ -292,6 +355,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
             type="button"
             className="secondary-button"
             style={{ marginTop: 14 }}
+            disabled={carregando}
             onClick={onVoltar}
           >
             Cancelar e voltar ao login

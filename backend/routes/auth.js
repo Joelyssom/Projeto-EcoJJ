@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -328,6 +327,7 @@ router.post("/forgot-password", async (req, res) => {
         [usuario.id]
       );
 
+      console.error("DETALHE DO ERRO NO NODEMAILER:", emailError);
       console.error("Erro ao enviar código por email:", emailError.message);
 
       return res.status(500).json({

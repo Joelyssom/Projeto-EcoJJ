@@ -9,7 +9,7 @@ const PONTOS_JOAO_PESSOA = [
   { nome: "Mangabeira, João Pessoa - PB", lat: -7.165, lng: -34.839 },
   { nome: "Bessa, João Pessoa - PB", lat: -7.065, lng: -34.835 },
   { nome: "Bancários, João Pessoa - PB", lat: -7.155, lng: -34.848 },
-  { nome: "Outro bairro (João Pessoa - PB)", lat: -7.115, lng: -34.863 }
+  { nome: "Outro bairro (João Pessoa - PB)", lat: -7.115, lng: -34.863 },
 ];
 
 function Publicar({ onPublicar }) {
@@ -57,29 +57,62 @@ function Publicar({ onPublicar }) {
     try {
       const data = await api.upload("/ia/identificar-material", formData);
 
-      if (data.configurado === false) {
+      if (!data || data.sucesso === false) {
         setIaMensagem({
-          tipo: "aviso",
-          texto: data.mensagem,
-          instrucoes: data.instrucoes
+          tipo: "erro",
+          texto:
+            data?.erro ||
+            data?.mensagem ||
+            "Não foi possível concluir a identificação com IA.",
         });
-      } else if (data.configurado === true && data.resultado) {
-        const res = data.resultado;
-        setIaResultado(res);
+        setIaResultado(null);
+        return;
+      }
 
-        if (res.material) setMaterial(res.material);
-        if (res.categoria) setCategoria(res.categoria);
-        if (res.descricao) setDescricao(res.descricao);
+      setIaResultado(data);
+
+      if (data.status === "MATERIAL_IDENTIFICADO") {
+        if (data.material) setMaterial(data.material);
+        if (data.categoria) setCategoria(data.categoria);
+        if (data.quantidade) setQuantidade(data.quantidade);
+        if (data.estado) setEstado(data.estado);
+        if (data.descricao) setDescricao(data.descricao);
 
         setIaMensagem({
           tipo: "sucesso",
-          texto: `Material identificado: ${res.material} (${res.categoria}). Revise os campos antes de publicar.`
+          texto:
+            data.mensagem ||
+            `Material identificado: ${data.material} (${data.categoria}). Revise os campos antes de publicar.`,
+        });
+      } else if (data.status === "MATERIAL_NAO_RECONHECIDO") {
+        setIaMensagem({
+          tipo: "aviso",
+          texto:
+            data.mensagem ||
+            "Nenhum material reciclável foi identificado na fotografia.",
+        });
+      } else if (data.status === "IMAGEM_INCONCLUSIVA") {
+        setIaMensagem({
+          tipo: "inconclusivo",
+          texto:
+            data.mensagem ||
+            "A imagem está pouco nítida ou inconclusiva para identificação automática.",
+        });
+      } else if (data.status === "IMAGEM_BLOQUEADA") {
+        setIaMensagem({
+          tipo: "bloqueado",
+          texto:
+            data.mensagem ||
+            "A imagem não pôde ser processada para catalogação de reciclagem.",
         });
       }
     } catch (err) {
+      setIaResultado(null);
       setIaMensagem({
         tipo: "erro",
-        texto: err.message || "Falha na comunicação com o serviço de IA."
+        texto:
+          err.message ||
+          "Falha na comunicação com o serviço de IA. Verifique sua conexão.",
       });
     } finally {
       setIdentificandoIA(false);
@@ -143,7 +176,7 @@ function Publicar({ onPublicar }) {
             padding: "12px",
             background: "#ffebee",
             borderRadius: "8px",
-            fontWeight: "bold"
+            fontWeight: "bold",
           }}
         >
           ⚠️ {erro}
@@ -165,7 +198,7 @@ function Publicar({ onPublicar }) {
                     maxWidth: "100%",
                     borderRadius: "8px",
                     objectFit: "cover",
-                    marginBottom: "10px"
+                    marginBottom: "10px",
                   }}
                 />
                 <div>
@@ -173,7 +206,11 @@ function Publicar({ onPublicar }) {
                   <br />
                   <label
                     className="secondary-button"
-                    style={{ display: "inline-block", marginTop: "8px", cursor: "pointer" }}
+                    style={{
+                      display: "inline-block",
+                      marginTop: "8px",
+                      cursor: "pointer",
+                    }}
                   >
                     Trocar foto
                     <input
@@ -218,57 +255,319 @@ function Publicar({ onPublicar }) {
             {identificandoIA ? "🤖 Analisando imagem..." : "🤖 Identificar com IA"}
           </button>
 
-          {iaMensagem && (
+          {/* INDICADOR VISUAL MODERNO E RESPONSIVO DE IA */}
+          {iaResultado && (
             <div
+              className="ia-status-card"
               style={{
-                marginTop: "15px",
-                padding: "12px",
-                borderRadius: "8px",
-                fontSize: "13px",
-                lineHeight: "1.4",
+                marginTop: "16px",
+                padding: "16px",
+                borderRadius: "12px",
                 background:
-                  iaMensagem.tipo === "sucesso"
-                    ? "#e8f5e9"
-                    : iaMensagem.tipo === "aviso"
-                    ? "#fff8e1"
-                    : "#ffebee",
-                color:
-                  iaMensagem.tipo === "sucesso"
-                    ? "#2e7d32"
-                    : iaMensagem.tipo === "aviso"
-                    ? "#8d6e00"
-                    : "#c62828"
+                  iaResultado.status === "MATERIAL_IDENTIFICADO"
+                    ? "var(--primary-light, #e9f8ef)"
+                    : iaResultado.status === "IMAGEM_BLOQUEADA"
+                    ? "#fff5f5"
+                    : "#fffbf0",
+                border:
+                  iaResultado.status === "MATERIAL_IDENTIFICADO"
+                    ? "1px solid #bce4ca"
+                    : iaResultado.status === "IMAGEM_BLOQUEADA"
+                    ? "1px solid #fed7d7"
+                    : "1px solid #feebc8",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
               }}
             >
-              <strong>
-                {iaMensagem.tipo === "sucesso"
-                  ? "✓ IA:"
-                  : iaMensagem.tipo === "aviso"
-                  ? "ℹ️ Configuração da IA:"
-                  : "⚠️ Erro na IA:"}
-              </strong>{" "}
-              {iaMensagem.texto}
-              {iaMensagem.instrucoes && (
-                <div style={{ marginTop: "6px", fontSize: "11px", opacity: 0.85 }}>
-                  {iaMensagem.instrucoes}
+              {iaResultado.status === "MATERIAL_IDENTIFICADO" ? (
+                <>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: "8px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: "700",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.5px",
+                        color: "var(--primary-dark, #0c6b37)",
+                        background: "#ffffff",
+                        padding: "3px 8px",
+                        borderRadius: "6px",
+                        border: "1px solid #bce4ca",
+                      }}
+                    >
+                      ✓ Identificado com Sucesso
+                    </span>
+
+                    <span
+                      style={{
+                        fontSize: "14px",
+                        fontWeight: "800",
+                        color: "var(--primary-dark, #0c6b37)",
+                      }}
+                    >
+                      {iaResultado.confianca}% de confiança
+                    </span>
+                  </div>
+
+                  {/* Barra Gráfica de Confiança */}
+                  <div
+                    style={{
+                      width: "100%",
+                      height: "8px",
+                      background: "#d6ede0",
+                      borderRadius: "999px",
+                      overflow: "hidden",
+                      margin: "8px 0 12px 0",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(10, Math.min(100, iaResultado.confianca || 80))}%`,
+                        height: "100%",
+                        background: "linear-gradient(90deg, #168c4b, #27ae60)",
+                        borderRadius: "999px",
+                        transition: "width 0.6s ease-in-out",
+                      }}
+                    />
+                  </div>
+
+                  {/* Metadados Identificados */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: "8px",
+                      fontSize: "13px",
+                      marginBottom: "10px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: "#ffffff",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #bce4ca",
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: "11px",
+                          color: "var(--text-light, #68746d)",
+                        }}
+                      >
+                        Material sugerido
+                      </span>
+                      <strong style={{ color: "var(--text, #18231d)" }}>
+                        {iaResultado.material}
+                      </strong>
+                    </div>
+
+                    <div
+                      style={{
+                        background: "#ffffff",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #bce4ca",
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: "11px",
+                          color: "var(--text-light, #68746d)",
+                        }}
+                      >
+                        Categoria EcoJJ
+                      </span>
+                      <strong style={{ color: "var(--text, #18231d)" }}>
+                        {iaResultado.categoria}
+                      </strong>
+                    </div>
+
+                    {iaResultado.estado && (
+                      <div
+                        style={{
+                          background: "#ffffff",
+                          padding: "6px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid #bce4ca",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "11px",
+                            color: "var(--text-light, #68746d)",
+                          }}
+                        >
+                          Estado visual
+                        </span>
+                        <strong style={{ color: "var(--text, #18231d)" }}>
+                          {iaResultado.estado}
+                        </strong>
+                      </div>
+                    )}
+
+                    {iaResultado.quantidade && (
+                      <div
+                        style={{
+                          background: "#ffffff",
+                          padding: "6px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid #bce4ca",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "block",
+                            fontSize: "11px",
+                            color: "var(--text-light, #68746d)",
+                          }}
+                        >
+                          Quantidade estimada
+                        </span>
+                        <strong style={{ color: "var(--text, #18231d)" }}>
+                          {iaResultado.quantidade}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+
+                  <p
+                    style={{
+                      margin: "0",
+                      fontSize: "12px",
+                      lineHeight: "1.4",
+                      color: "var(--primary-dark, #0c6b37)",
+                    }}
+                  >
+                    💡 {iaResultado.mensagem}
+                  </p>
+                </>
+              ) : iaResultado.status === "MATERIAL_NAO_RECONHECIDO" ? (
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      fontWeight: "700",
+                      color: "#b7791f",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    <span>🔍</span> Nenhum material reciclável detectado
+                  </div>
+                  <p
+                    style={{
+                      margin: "0 0 6px 0",
+                      fontSize: "13px",
+                      color: "#744210",
+                      lineHeight: "1.4",
+                    }}
+                  >
+                    {iaResultado.mensagem}
+                  </p>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      color: "#975a16",
+                      display: "block",
+                    }}
+                  >
+                    ✍️ Seus dados digitados foram mantidos. Você pode preencher os campos manualmente.
+                  </span>
+                </div>
+              ) : iaResultado.status === "IMAGEM_INCONCLUSIVA" ? (
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      fontWeight: "700",
+                      color: "#b7791f",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    <span>📸</span> Imagem pouco nítida ou inconclusiva
+                  </div>
+                  <p
+                    style={{
+                      margin: "0 0 6px 0",
+                      fontSize: "13px",
+                      color: "#744210",
+                      lineHeight: "1.4",
+                    }}
+                  >
+                    {iaResultado.mensagem}
+                  </p>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      color: "#975a16",
+                      display: "block",
+                    }}
+                  >
+                    💡 Dica: Envie uma foto mais aproximada e com boa iluminação, ou preencha manualmente.
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      fontWeight: "700",
+                      color: "#c53030",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    <span>🛡️</span> Conteúdo não processável
+                  </div>
+                  <p
+                    style={{
+                      margin: "0",
+                      fontSize: "13px",
+                      color: "#9b2c2c",
+                      lineHeight: "1.4",
+                    }}
+                  >
+                    {iaResultado.mensagem}
+                  </p>
                 </div>
               )}
             </div>
           )}
 
-          {iaResultado && (
-            <div className="ai-result" style={{ marginTop: "15px" }}>
-              <div>
-                <span>Material sugerido</span>
-                <strong>{iaResultado.material}</strong>
-              </div>
-
-              <div>
-                <span>Confiança</span>
-                <strong>{iaResultado.percentual || 90}%</strong>
-              </div>
-
-              <div className="ai-check">✓</div>
+          {/* MENSAGEM DE ERRO OU FALHA NA CONSULTA */}
+          {iaMensagem && iaMensagem.tipo === "erro" && (
+            <div
+              style={{
+                marginTop: "16px",
+                padding: "12px 14px",
+                borderRadius: "10px",
+                fontSize: "13px",
+                lineHeight: "1.4",
+                background: "#ffebee",
+                color: "#c62828",
+                border: "1px solid #ffcdd2",
+              }}
+            >
+              <strong>⚠️ Falha na IA:</strong> {iaMensagem.texto}
+              {iaMensagem.instrucoes && (
+                <div style={{ marginTop: "6px", fontSize: "11px", opacity: 0.9 }}>
+                  {iaMensagem.instrucoes}
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -361,4 +660,5 @@ function Publicar({ onPublicar }) {
   );
 }
 
+export { Publicar };
 export default Publicar;
