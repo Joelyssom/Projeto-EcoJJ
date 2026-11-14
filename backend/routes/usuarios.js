@@ -9,11 +9,11 @@ const router = express.Router();
 const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
 
-// Campos públicos do perfil
+// Campos públicos do perfil (incluindo a foto)
 const SQL_PERFIL = `
   SELECT
     id, nome, email, tipo, razaoSocial, cnpj,
-    categoria, telefone, cidade, estado, bio, criadoEm
+    categoria, telefone, cidade, estado, bio, foto, criadoEm
   FROM usuarios
 `;
 
@@ -74,11 +74,13 @@ router.get("/perfil", autenticarToken, async (req, res) => {
   }
 });
 
+// 2. Atualizar informações do perfil (Incluindo suporte à foto)
 // 2. Atualizar informações do perfil
 router.put("/perfil", autenticarToken, async (req, res) => {
   try {
     const usuarioId = Number(req.usuario.id);
 
+    // Proteção caso o req.body venha vazio/undefined
     const {
       nome,
       telefone,
@@ -86,9 +88,9 @@ router.put("/perfil", autenticarToken, async (req, res) => {
       estado,
       bio,
       razaoSocial,
-      categoria
-    } = req.body;
-
+      categoria,
+      foto
+    } = req.body || {};
     if (
       nome !== undefined &&
       (typeof nome !== "string" || !nome.trim())
@@ -119,13 +121,14 @@ router.put("/perfil", autenticarToken, async (req, res) => {
     await pool.execute(
       `UPDATE usuarios
        SET
-         nome = COALESCE(?, nome),
-         telefone = COALESCE(?, telefone),
-         cidade = COALESCE(?, cidade),
-         estado = COALESCE(?, estado),
-         bio = COALESCE(?, bio),
-         razaoSocial = COALESCE(?, razaoSocial),
-         categoria = COALESCE(?, categoria)
+          nome = COALESCE(?, nome),
+          telefone = COALESCE(?, telefone),
+          cidade = COALESCE(?, cidade),
+          estado = COALESCE(?, estado),
+          bio = COALESCE(?, bio),
+          razaoSocial = COALESCE(?, razaoSocial),
+          categoria = COALESCE(?, categoria),
+          foto = COALESCE(?, foto)
        WHERE id = ?`,
       [
         nome !== undefined ? nome.trim() : null,
@@ -139,6 +142,7 @@ router.put("/perfil", autenticarToken, async (req, res) => {
         tipoUsuario === "empresa" && categoria !== undefined
           ? limparTexto(categoria)
           : null,
+        foto !== undefined ? foto : null,
         usuarioId
       ]
     );
@@ -308,7 +312,6 @@ router.delete("/conta", autenticarToken, async (req, res) => {
       });
     }
 
-    // Guarda os caminhos das imagens antes de excluir os registros
     const [imagens] = await pool.execute(
       `SELECT mi.caminho
        FROM material_imagens mi
@@ -317,7 +320,6 @@ router.delete("/conta", autenticarToken, async (req, res) => {
       [usuarioId]
     );
 
-    // As chaves estrangeiras CASCADE limpam os registros dependentes
     const [resultado] = await pool.execute(
       "DELETE FROM usuarios WHERE id = ?",
       [usuarioId]
@@ -329,7 +331,6 @@ router.delete("/conta", autenticarToken, async (req, res) => {
       });
     }
 
-    // Remove apenas arquivos dentro da pasta uploads
     const pastaUploads = path.resolve(__dirname, "..", "uploads");
 
     for (const imagem of imagens) {

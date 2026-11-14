@@ -52,12 +52,36 @@ function MapaMateriais({ materiais = [], onMaterialClick }) {
     if (comCoords.length > 0) {
       const bounds = [];
 
-      comCoords.forEach((mat) => {
-        const marker = L.marker([mat.latitude, mat.longitude], {
+      // Dicionário para rastrear quantas vezes uma coordenada exata apareceu
+      const coordsCount = {};
+
+      comCoords.forEach((mat, index) => {
+        let lat = parseFloat(mat.latitude);
+        let lng = parseFloat(mat.longitude);
+        
+        // Chave para identificar coordenadas repetidas
+        const coordKey = `${lat.toFixed(3)}_${lng.toFixed(3)}`;
+        
+        if (!coordsCount[coordKey]) {
+          coordsCount[coordKey] = 0;
+        } 
+        
+        coordsCount[coordKey] += 1;
+        const currentCount = coordsCount[coordKey];
+
+        // Se houver mais de um item no mesmo local, aplica deslocamento para dentro da terra firme (oeste)
+        if (currentCount > 1 || comCoords.filter(m => parseFloat(m.latitude).toFixed(3) === lat.toFixed(3)).length > 1) {
+          const angle = (index * 120) * (Math.PI / 180); 
+          const radius = 0.0018 * index; 
+          lat += radius * Math.abs(Math.cos(angle));
+          lng -= radius * Math.abs(Math.sin(angle)); // Afasta da costa/mar
+        }
+
+        const marker = L.marker([lat, lng], {
           icon: customPin
         }).addTo(map);
 
-        bounds.push([mat.latitude, mat.longitude]);
+        bounds.push([lat, lng]);
 
         const popupDiv = document.createElement("div");
         popupDiv.style.minWidth = "180px";

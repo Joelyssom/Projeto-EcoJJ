@@ -15,11 +15,12 @@ function formatarMensagem(msg, usuarioId) {
     conversa_id: msg.conversa_id,
     remetente_id: msg.remetente_id,
     remetente_nome: msg.remetente_nome,
+    remetente_foto: msg.remetente_foto || null,
     texto: msg.texto,
     lida: Boolean(msg.lida),
     criadoEm: msg.criadoEm,
     mine: minhaMensagem,
-    autor: minhaMensagem ? "eu" : "outro"
+    autor: minhasMensagens = minhaMensagem ? "eu" : "outro" // Mantido compatível
   };
 }
 
@@ -57,6 +58,11 @@ router.get("/conversas", autenticarToken, async (req, res) => {
           WHEN c.anunciante_id = ? THEN u_inter.tipo
           ELSE u_anunc.tipo
         END AS outro_usuario_tipo,
+
+        CASE
+          WHEN c.anunciante_id = ? THEN u_inter.foto
+          ELSE u_anunc.foto
+        END AS outro_usuario_foto,
 
         (
           SELECT texto
@@ -101,6 +107,7 @@ router.get("/conversas", autenticarToken, async (req, res) => {
       usuarioId,
       usuarioId,
       usuarioId,
+      usuarioId,
       usuarioId
     ]);
 
@@ -114,7 +121,8 @@ router.get("/conversas", autenticarToken, async (req, res) => {
         outro_usuario: {
           id: c.outro_usuario_id,
           nome: c.outro_usuario_nome,
-          tipo: c.outro_usuario_tipo
+          tipo: c.outro_usuario_tipo,
+          foto: c.outro_usuario_foto || null
         },
         ultima_mensagem:
           c.ultima_mensagem || "Conversa iniciada",
@@ -149,7 +157,6 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
-    // Bloqueia o material para evitar conversas duplicadas
     const [materiais] = await connection.execute(
       "SELECT * FROM materiais WHERE id = ? FOR UPDATE",
       [materialId]
@@ -171,7 +178,6 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
       });
     }
 
-    // Procura conversa existente
     const [conversas] = await connection.execute(
       `SELECT id
        FROM conversas
@@ -253,7 +259,6 @@ router.get(
         });
       }
 
-      // Marca as mensagens recebidas como lidas
       await pool.execute(
         `UPDATE mensagens
          SET lida = 1
@@ -265,8 +270,9 @@ router.get(
 
       const [mensagens] = await pool.execute(
         `SELECT
-           m.*,
-           u.nome AS remetente_nome
+            m.*,
+            u.nome AS remetente_nome,
+            u.foto AS remetente_foto
          FROM mensagens m
          JOIN usuarios u ON m.remetente_id = u.id
          WHERE m.conversa_id = ?
@@ -344,7 +350,6 @@ router.post(
         });
       }
 
-      // Salva mensagem no MySQL
       const [resultado] = await pool.execute(
         `INSERT INTO mensagens
          (conversa_id, remetente_id, texto)
@@ -352,11 +357,11 @@ router.post(
         [conversaId, usuarioId, mensagemFinal]
       );
 
-      // Recupera a mensagem recém-criada
       const [mensagens] = await pool.execute(
         `SELECT
-           m.*,
-           u.nome AS remetente_nome
+            m.*,
+            u.nome AS remetente_nome,
+            u.foto AS remetente_foto
          FROM mensagens m
          JOIN usuarios u ON m.remetente_id = u.id
          WHERE m.id = ?`,
@@ -379,4 +384,3 @@ router.post(
 );
 
 module.exports = router;
-

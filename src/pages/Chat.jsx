@@ -149,8 +149,16 @@ function Chat({ material }) {
                 className={`chat-preview ${isAtiva ? "active" : ""}`}
                 onClick={() => setConversaAtiva(c)}
               >
-                <div className="chat-avatar">
-                  {c.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"}
+                <div className="chat-avatar" style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  {c.outro_usuario?.foto ? (
+                    <img
+                      src={c.outro_usuario.foto}
+                      alt={c.outro_usuario?.nome}
+                      style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+                    />
+                  ) : (
+                    c.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"
+                  )}
                 </div>
 
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -188,8 +196,16 @@ function Chat({ material }) {
         {conversaAtiva ? (
           <>
             <div className="chat-header">
-              <div className="chat-avatar">
-                {conversaAtiva.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"}
+              <div className="chat-avatar" style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {conversaAtiva.outro_usuario?.foto ? (
+                  <img
+                    src={conversaAtiva.outro_usuario.foto}
+                    alt={conversaAtiva.outro_usuario?.nome}
+                    style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+                  />
+                ) : (
+                  conversaAtiva.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"
+                )}
               </div>
 
               <div>

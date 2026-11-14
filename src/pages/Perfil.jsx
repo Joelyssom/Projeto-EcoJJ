@@ -18,6 +18,10 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
   const [bio, setBio] = useState("");
   const [razaoSocial, setRazaoSocial] = useState("");
   const [categoria, setCategoria] = useState("");
+  
+  // Estados para a foto de perfil
+  const [fotoArquivo, setFotoArquivo] = useState(null);
+  const [fotoPreview, setFotoPreview] = useState(null);
 
   const [mostrarModalSenha, setMostrarModalSenha] = useState(false);
   const [senhaAtual, setSenhaAtual] = useState("");
@@ -61,6 +65,14 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
     };
   }, []);
 
+  function handleFotoChange(e) {
+    const file = e.target.files[0];
+    if (file) {
+      setFotoArquivo(file);
+      setFotoPreview(URL.createObjectURL(file));
+    }
+  }
+
   async function salvarEdicao(e) {
     e.preventDefault();
     setSalvando(true);
@@ -68,30 +80,49 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
     setMensagemSucesso("");
 
     try {
-      const res = await api.put("/usuarios/perfil", {
+      const converterParaBase64 = (file) => {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.readAsDataURL(file);
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = (error) => reject(error);
+        });
+      };
+
+      let fotoBase64 = dadosPerfil?.foto || "";
+      if (fotoArquivo) {
+        fotoBase64 = await converterParaBase64(fotoArquivo);
+      }
+
+      const payload = {
         nome,
         telefone,
         cidade,
         estado,
         bio,
         razaoSocial,
-        categoria
-      });
+        categoria,
+        foto: fotoBase64
+      };
+
+      const res = await api.put("/usuarios/perfil", payload);
 
       setDadosPerfil(res.usuario);
-      setMensagemSucesso("Perfil atualizado com sucesso no banco de dados.");
+      setMensagemSucesso("Perfil e foto atualizados com sucesso!");
       setEditando(false);
+      setFotoArquivo(null);
+      setFotoPreview(null);
 
       if (onAtualizarUsuario) {
         onAtualizarUsuario(res.usuario);
       }
     } catch (err) {
-      setErro(err.message || "Erro ao salvar alterações.");
+      console.error("DETALHE DO ERRO NO BACKEND:", err.response?.data || err);
+      setErro(err.response?.data?.mensagem || err.message || "Erro ao atualizar dados do perfil.");
     } finally {
       setSalvando(false);
     }
   }
-
   async function alterarSenha(e) {
     e.preventDefault();
     setSalvando(true);
@@ -142,7 +173,6 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
     setSalvando(true);
     try {
-      // Correção do padrão Axios para requisições DELETE com dados no corpo
       await api.delete("/usuarios/conta", {
         headers: { "Content-Type": "application/json" },
         data: { senha: senhaExclusao }
@@ -187,6 +217,37 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
         <div className="form-card" style={{ maxWidth: "650px", margin: "0 auto 30px" }}>
           <h2>Editar Perfil</h2>
           <form onSubmit={salvarEdicao}>
+            
+            <div style={{ textAlign: "center", marginBottom: "20px" }}>
+              <div style={{ 
+                width: "90px", 
+                height: "90px", 
+                borderRadius: "50%", 
+                margin: "0 auto 10px", 
+                overflow: "hidden", 
+                background: "#e0e0e0",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                border: "2px solid var(--border)"
+              }}>
+                {fotoPreview ? (
+                  <img src={fotoPreview} alt="Preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                ) : u?.foto ? (
+                  <img src={u.foto} alt="Perfil" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                ) : (
+                  <span style={{ fontSize: "28px", fontWeight: "bold", color: "#555" }}>
+                    {nome?.charAt(0)?.toUpperCase() || "U"}
+                  </span>
+                )}
+              </div>
+
+              <label className="secondary-button" style={{ display: "inline-block", cursor: "pointer", fontSize: "13px", padding: "6px 12px" }}>
+                📷 Escolher nova foto
+                <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={handleFotoChange} />
+              </label>
+            </div>
+
             <label>Nome completo / Responsável</label>
             <input value={nome} onChange={(e) => setNome(e.target.value)} required />
 
@@ -217,7 +278,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
             )}
 
             <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
-              <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => setEditando(false)} disabled={salvando}>
+              <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => { setEditando(false); setFotoPreview(null); setFotoArquivo(null); }} disabled={salvando}>
                 Cancelar
               </button>
               <button type="submit" className="primary-button" style={{ flex: 1 }} disabled={salvando}>
@@ -229,8 +290,12 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       ) : (
         <>
           <div className="profile-card">
-            <div className="profile-avatar">
-              {u?.nome?.charAt(0)?.toUpperCase() || "U"}
+            <div className="profile-avatar" style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {u?.foto ? (
+                <img src={u.foto} alt="Avatar" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ) : (
+                u?.nome?.charAt(0)?.toUpperCase() || "U"
+              )}
             </div>
             <div className="profile-info">
               <h2>{u?.nome || "Usuário EcoJJ"}</h2>

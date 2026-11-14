@@ -1,15 +1,40 @@
 import { useState } from "react";
 import api from "../services/api";
 
-const PONTOS_JOAO_PESSOA = [
-  { nome: "Tambaú, João Pessoa - PB", lat: -7.115, lng: -34.823 },
-  { nome: "Manaíra, João Pessoa - PB", lat: -7.098, lng: -34.832 },
-  { nome: "Cabo Branco, João Pessoa - PB", lat: -7.145, lng: -34.819 },
-  { nome: "Centro, João Pessoa - PB", lat: -7.119, lng: -34.845 },
-  { nome: "Mangabeira, João Pessoa - PB", lat: -7.165, lng: -34.839 },
-  { nome: "Bessa, João Pessoa - PB", lat: -7.065, lng: -34.835 },
-  { nome: "Bancários, João Pessoa - PB", lat: -7.155, lng: -34.848 },
-  { nome: "Outro bairro (João Pessoa - PB)", lat: -7.115, lng: -34.863 },
+const LOCAIS_POR_CIDADE = {
+  "João Pessoa": [
+    { nome: "Tambaú, João Pessoa - PB", lat: -7.115, lng: -34.823 },
+    { nome: "Manaíra, João Pessoa - PB", lat: -7.098, lng: -34.832 },
+    { nome: "Cabo Branco, João Pessoa - PB", lat: -7.145, lng: -34.819 },
+    { nome: "Centro, João Pessoa - PB", lat: -7.119, lng: -34.845 },
+    { nome: "Mangabeira, João Pessoa - PB", lat: -7.165, lng: -34.839 },
+    { nome: "Bessa, João Pessoa - PB", lat: -7.065, lng: -34.835 },
+    { nome: "Bancários, João Pessoa - PB", lat: -7.155, lng: -34.848 },
+  ],
+  "Santa Rita": [
+    { nome: "Centro, Santa Rita - PB", lat: -7.116, lng: -34.978 },
+    { nome: "Tibiri, Santa Rita - PB", lat: -7.135, lng: -34.952 },
+    { nome: "Tibiri II, Santa Rita - PB", lat: -7.142, lng: -34.945 },
+    { nome: "Várzea Nova, Santa Rita - PB", lat: -7.108, lng: -34.965 },
+    { nome: "Balanço, Santa Rita - PB", lat: -7.122, lng: -34.970 },
+    { nome: "Cajá, Santa Rita - PB", lat: -7.128, lng: -34.985 },
+  ],
+  "Bayeux": [
+    { nome: "Centro, Bayeux - PB", lat: -7.125, lng: -34.928 },
+    { nome: "Imaculada, Bayeux - PB", lat: -7.132, lng: -34.915 },
+    { nome: "Mário Andreazza, Bayeux - PB", lat: -7.118, lng: -34.935 },
+    { nome: "Sesi, Bayeux - PB", lat: -7.138, lng: -34.922 },
+    { nome: "Jardim Aeroporto, Bayeux - PB", lat: -7.145, lng: -34.908 },
+    { nome: "Baralho, Bayeux - PB", lat: -7.120, lng: -34.920 },
+  ]
+};
+
+// Lista plana para buscar coordenadas facilmente ao enviar
+const TODOS_PONTOS = [
+  ...LOCAIS_POR_CIDADE["João Pessoa"],
+  ...LOCAIS_POR_CIDADE["Santa Rita"],
+  ...LOCAIS_POR_CIDADE["Bayeux"],
+  { nome: "Outro local / Região Metropolitana - PB", lat: -7.115, lng: -34.863 },
 ];
 
 function Publicar({ onPublicar }) {
@@ -25,7 +50,7 @@ function Publicar({ onPublicar }) {
   const [quantidade, setQuantidade] = useState("");
   const [estado, setEstado] = useState("Bom");
   const [descricao, setDescricao] = useState("");
-  const [localizacao, setLocalizacao] = useState(PONTOS_JOAO_PESSOA[0].nome);
+  const [localizacao, setLocalizacao] = useState(TODOS_PONTOS[0].nome);
   const [coleta, setColeta] = useState("Posso entregar");
 
   const [enviando, setEnviando] = useState(false);
@@ -125,8 +150,8 @@ function Publicar({ onPublicar }) {
     setEnviando(true);
 
     const ponto =
-      PONTOS_JOAO_PESSOA.find((p) => p.nome === localizacao) ||
-      PONTOS_JOAO_PESSOA[0];
+      TODOS_PONTOS.find((p) => p.nome === localizacao) ||
+      TODOS_PONTOS[0];
 
     const formData = new FormData();
     formData.append("titulo", material || "Material para Reuso");
@@ -255,7 +280,6 @@ function Publicar({ onPublicar }) {
             {identificandoIA ? "🤖 Analisando imagem..." : "🤖 Identificar com IA"}
           </button>
 
-          {/* INDICADOR VISUAL MODERNO E RESPONSIVO DE IA */}
           {iaResultado && (
             <div
               className="ia-status-card"
@@ -315,7 +339,6 @@ function Publicar({ onPublicar }) {
                     </span>
                   </div>
 
-                  {/* Barra Gráfica de Confiança */}
                   <div
                     style={{
                       width: "100%",
@@ -337,7 +360,6 @@ function Publicar({ onPublicar }) {
                     />
                   </div>
 
-                  {/* Metadados Identificados */}
                   <div
                     style={{
                       display: "grid",
@@ -548,7 +570,6 @@ function Publicar({ onPublicar }) {
             </div>
           )}
 
-          {/* MENSAGEM DE ERRO OU FALHA NA CONSULTA */}
           {iaMensagem && iaMensagem.tipo === "erro" && (
             <div
               style={{
@@ -623,16 +644,40 @@ function Publicar({ onPublicar }) {
               rows="4"
             />
 
-            <label>Bairro / Localização aproximada (João Pessoa)</label>
+            <label>Bairro / Localização</label>
             <select
               value={localizacao}
               onChange={(e) => setLocalizacao(e.target.value)}
             >
-              {PONTOS_JOAO_PESSOA.map((p) => (
-                <option key={p.nome} value={p.nome}>
-                  {p.nome}
+              <optgroup label="📍 João Pessoa">
+                {LOCAIS_POR_CIDADE["João Pessoa"].map((p) => (
+                  <option key={p.nome} value={p.nome}>
+                    {p.nome}
+                  </option>
+                ))}
+              </optgroup>
+
+              <optgroup label="📍 Santa Rita">
+                {LOCAIS_POR_CIDADE["Santa Rita"].map((p) => (
+                  <option key={p.nome} value={p.nome}>
+                    {p.nome}
+                  </option>
+                ))}
+              </optgroup>
+
+              <optgroup label="📍 Bayeux">
+                {LOCAIS_POR_CIDADE["Bayeux"].map((p) => (
+                  <option key={p.nome} value={p.nome}>
+                    {p.nome}
+                  </option>
+                ))}
+              </optgroup>
+
+              <optgroup label="Outros">
+                <option value="Outro local / Região Metropolitana - PB">
+                  Outro local / Região Metropolitana - PB
                 </option>
-              ))}
+              </optgroup>
             </select>
 
             <label>Forma de coleta / entrega</label>
