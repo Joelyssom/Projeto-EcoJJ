@@ -1,40 +1,30 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
 import api from "../services/api";
 
-const LOCAIS_POR_CIDADE = {
-  "João Pessoa": [
-    { nome: "Tambaú, João Pessoa - PB", lat: -7.115, lng: -34.823 },
-    { nome: "Manaíra, João Pessoa - PB", lat: -7.098, lng: -34.832 },
-    { nome: "Cabo Branco, João Pessoa - PB", lat: -7.145, lng: -34.819 },
-    { nome: "Centro, João Pessoa - PB", lat: -7.119, lng: -34.845 },
-    { nome: "Mangabeira, João Pessoa - PB", lat: -7.165, lng: -34.839 },
-    { nome: "Bessa, João Pessoa - PB", lat: -7.065, lng: -34.835 },
-    { nome: "Bancários, João Pessoa - PB", lat: -7.155, lng: -34.848 },
-  ],
-  "Santa Rita": [
-    { nome: "Centro, Santa Rita - PB", lat: -7.116, lng: -34.978 },
-    { nome: "Tibiri, Santa Rita - PB", lat: -7.135, lng: -34.952 },
-    { nome: "Tibiri II, Santa Rita - PB", lat: -7.142, lng: -34.945 },
-    { nome: "Várzea Nova, Santa Rita - PB", lat: -7.108, lng: -34.965 },
-    { nome: "Balanço, Santa Rita - PB", lat: -7.122, lng: -34.970 },
-    { nome: "Cajá, Santa Rita - PB", lat: -7.128, lng: -34.985 },
-  ],
-  "Bayeux": [
-    { nome: "Centro, Bayeux - PB", lat: -7.125, lng: -34.928 },
-    { nome: "Imaculada, Bayeux - PB", lat: -7.132, lng: -34.915 },
-    { nome: "Mário Andreazza, Bayeux - PB", lat: -7.118, lng: -34.935 },
-    { nome: "Sesi, Bayeux - PB", lat: -7.138, lng: -34.922 },
-    { nome: "Jardim Aeroporto, Bayeux - PB", lat: -7.145, lng: -34.908 },
-    { nome: "Baralho, Bayeux - PB", lat: -7.120, lng: -34.920 },
-  ]
-};
+// Componente auxiliar para capturar o clique livre e pino arrastável no mapa
+function SeletorDePonto({ posicao, setPosicao }) {
+  useMapEvents({
+    click(e) {
+      setPosicao([e.latlng.lat, e.latlng.lng]);
+    },
+  });
 
-const TODOS_PONTOS = [
-  ...LOCAIS_POR_CIDADE["João Pessoa"],
-  ...LOCAIS_POR_CIDADE["Santa Rita"],
-  ...LOCAIS_POR_CIDADE["Bayeux"],
-  { nome: "Outro local / Região Metropolitana - PB", lat: -7.115, lng: -34.863 },
-];
+  return posicao === null ? null : (
+    <Marker 
+      position={posicao} 
+      draggable={true}
+      eventHandlers={{
+        dragend(e) {
+          const marker = e.target;
+          const coord = marker.getLatLng();
+          setPosicao([coord.lat, coord.lng]);
+        },
+      }}
+    />
+  );
+}
 
 // Dicas educativas baseadas na categoria identificada pela IA
 const DICAS_RECICLAGEM = {
@@ -59,11 +49,49 @@ function Publicar({ onPublicar }) {
   const [quantidade, setQuantidade] = useState("");
   const [estado, setEstado] = useState("Bom");
   const [descricao, setDescricao] = useState("");
-  const [localizacao, setLocalizacao] = useState(TODOS_PONTOS[0].nome);
+  
+  // Posição inicial no mapa (Centro padrão: João Pessoa - PB)
+  const [posicaoSelecionada, setPosicaoSelecionada] = useState([-7.1195, -34.8450]);
+  const [enderecoLegivel, setEnderecoLegivel] = useState("João Pessoa - PB");
+  const [buscandoEndereco, setBuscandoEndereco] = useState(false);
+  
   const [coleta, setColeta] = useState("Posso entregar");
 
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
+
+  // Sempre que a posição no mapa mudar, busca o nome do endereço correspondente
+  useEffect(() => {
+    async function obterEnderecoFormatado(lat, lng) {
+      try {
+        setBuscandoEndereco(true);
+        const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14&addressdetails=1`);
+        const data = await response.json();
+        
+        if (data && data.address) {
+          const addr = data.address;
+          const rua = addr.road || addr.suburb || addr.neighbourhood || addr.city_district || "";
+          const cidade = addr.city || addr.town || addr.municipality || addr.state_district || "Paraíba";
+          
+          if (rua) {
+            setEnderecoLegivel(`${rua}, ${cidade} - PB`);
+          } else {
+            setEnderecoLegivel(`${cidade} - PB`);
+          }
+        } else {
+          setEnderecoLegivel(`Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`);
+        }
+      } catch (err) {
+        setEnderecoLegivel(`Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`);
+      } finally {
+        setBuscandoEndereco(false);
+      }
+    }
+
+    if (posicaoSelecionada) {
+      obterEnderecoFormatado(posicaoSelecionada[0], posicaoSelecionada[1]);
+    }
+  }, [posicaoSelecionada]);
 
   function handleImageChange(e) {
     const file = e.target.files[0];
@@ -72,6 +100,24 @@ function Publicar({ onPublicar }) {
       setImagemPreview(URL.createObjectURL(file));
       setIaMensagem(null);
       setIaResultado(null);
+    }
+  }
+
+  // Obter localização exata via GPS do dispositivo
+  function usarMinhaLocalizacaoGPS() {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const lat = position.coords.latitude;
+          const lng = position.coords.longitude;
+          setPosicaoSelecionada([lat, lng]);
+        },
+        (error) => {
+          alert("Não foi possível obter sua localização: " + error.message);
+        }
+      );
+    } else {
+      alert("Geolocalização não é suportada pelo seu navegador.");
     }
   }
 
@@ -158,20 +204,17 @@ function Publicar({ onPublicar }) {
     setErro("");
     setEnviando(true);
 
-    const ponto =
-      TODOS_PONTOS.find((p) => p.nome === localizacao) ||
-      TODOS_PONTOS[0];
-
     const formData = new FormData();
     formData.append("titulo", material || "Material para Reuso");
     formData.append("categoria", categoria || "Outros");
     formData.append("quantidade", quantidade || "1 unidade");
     formData.append("estado", estado || "Bom");
     formData.append("descricao", descricao || "");
-    formData.append("localizacao", localizacao || "João Pessoa - PB");
+    // Envia o endereço legível para aparecer bonito nos cards do sistema
+    formData.append("localizacao", enderecoLegivel);
     formData.append("forma_coleta", coleta || "A combinar");
-    formData.append("latitude", ponto.lat.toString());
-    formData.append("longitude", ponto.lng.toString());
+    formData.append("latitude", posicaoSelecionada[0].toString());
+    formData.append("longitude", posicaoSelecionada[1].toString());
 
     if (imagem) {
       formData.append("imagens", imagem);
@@ -197,7 +240,7 @@ function Publicar({ onPublicar }) {
         <h1>Publique um material</h1>
 
         <p>
-          Disponibilize materiais recicláveis para pessoas ou empresas interessadas.
+          Disponibilize materiais recicláveis com localização precisa no mapa.
         </p>
       </div>
 
@@ -482,7 +525,6 @@ function Publicar({ onPublicar }) {
                     💡 {iaResultado.mensagem}
                   </p>
 
-                  {/* DICA PRÁTICA EDUCATIVA PÓS-IA */}
                   <div
                     style={{
                       background: "#ffffff",
@@ -613,7 +655,7 @@ function Publicar({ onPublicar }) {
         </section>
 
         <section className="form-card">
-          <h2>2. Informações do Anúncio</h2>
+          <h2>2. Informações e Localização Precisa</h2>
 
           <form onSubmit={handleSubmit}>
             <label>Nome do Material</label>
@@ -660,44 +702,44 @@ function Publicar({ onPublicar }) {
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
               placeholder="Descreva as condições, dimensões e como o material está embalado..."
-              rows="4"
+              rows="3"
             />
 
-            <label>Bairro / Localização</label>
-            <select
-              value={localizacao}
-              onChange={(e) => setLocalizacao(e.target.value)}
-            >
-              <optgroup label="📍 João Pessoa">
-                {LOCAIS_POR_CIDADE["João Pessoa"].map((p) => (
-                  <option key={p.nome} value={p.nome}>
-                    {p.nome}
-                  </option>
-                ))}
-              </optgroup>
+            {/* SELETOR DE LOCALIZAÇÃO INTERATIVO LIVRE ESTILO UBER */}
+            <div style={{ marginTop: "15px", marginBottom: "15px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                <label style={{ margin: 0, fontWeight: "bold" }}>🗺️ Selecione o local exato no mapa:</label>
+                <button 
+                  type="button" 
+                  className="secondary-button" 
+                  style={{ fontSize: "11px", padding: "5px 10px" }}
+                  onClick={usarMinhaLocalizacaoGPS}
+                >
+                  📍 Usar GPS atual
+                </button>
+              </div>
+              <p style={{ fontSize: "12px", color: "var(--text-light)", marginBottom: "8px" }}>
+                Clique no mapa ou arraste o pino para a localização exata da coleta.
+              </p>
 
-              <optgroup label="📍 Santa Rita">
-                {LOCAIS_POR_CIDADE["Santa Rita"].map((p) => (
-                  <option key={p.nome} value={p.nome}>
-                    {p.nome}
-                  </option>
-                ))}
-              </optgroup>
-
-              <optgroup label="📍 Bayeux">
-                {LOCAIS_POR_CIDADE["Bayeux"].map((p) => (
-                  <option key={p.nome} value={p.nome}>
-                    {p.nome}
-                  </option>
-                ))}
-              </optgroup>
-
-              <optgroup label="Outros">
-                <option value="Outro local / Região Metropolitana - PB">
-                  Outro local / Região Metropolitana - PB
-                </option>
-              </optgroup>
-            </select>
+              <div style={{ width: "100%", height: "220px", borderRadius: "10px", overflow: "hidden", border: "2px solid var(--border)" }}>
+                <MapContainer 
+                  center={posicaoSelecionada} 
+                  zoom={13} 
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  />
+                  <SeletorDePonto posicao={posicaoSelecionada} setPosicao={setPosicaoSelecionada} />
+                </MapContainer>
+              </div>
+              
+              <div style={{ fontSize: "12px", color: "var(--primary-dark, #0c6b37)", marginTop: "6px", fontWeight: "600" }}>
+                📍 Endereço detetado: {buscandoEndereco ? "A localizar endereço..." : enderecoLegivel}
+              </div>
+            </div>
 
             <label>Forma de coleta / entrega</label>
             <select
