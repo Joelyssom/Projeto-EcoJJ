@@ -74,13 +74,11 @@ router.get("/perfil", autenticarToken, async (req, res) => {
   }
 });
 
-// 2. Atualizar informações do perfil (Incluindo suporte à foto)
 // 2. Atualizar informações do perfil
 router.put("/perfil", autenticarToken, async (req, res) => {
   try {
     const usuarioId = Number(req.usuario.id);
 
-    // Proteção caso o req.body venha vazio/undefined
     const {
       nome,
       telefone,
@@ -365,6 +363,55 @@ router.delete("/conta", autenticarToken, async (req, res) => {
     return res.status(500).json({
       erro: "Erro ao excluir conta."
     });
+  }
+});
+
+// 6. Obter perfil público de um usuário (para exibição no chat)
+router.get("/:id/publico", autenticarToken, async (req, res) => {
+  try {
+    const usuarioId = Number(req.params.id);
+
+    if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+      return res.status(400).json({ erro: "ID de usuário inválido." });
+    }
+
+    const [usuarios] = await pool.execute(
+      `${SQL_PERFIL} WHERE id = ?`,
+      [usuarioId]
+    );
+
+    if (usuarios.length === 0) {
+      return res.status(404).json({ erro: "Usuário não encontrado." });
+    }
+
+    const [publicacoes] = await pool.execute(
+      `SELECT COUNT(*) AS total FROM materiais WHERE usuario_id = ?`,
+      [usuarioId]
+    );
+
+    const [coletas] = await pool.execute(
+      `SELECT COUNT(*) AS total FROM historico WHERE doador_id = ? OR receptor_id = ?`,
+      [usuarioId, usuarioId]
+    );
+
+    const [avaliacoes] = await pool.execute(
+      `SELECT ROUND(AVG(avaliacao), 1) AS media FROM historico WHERE (doador_id = ? OR receptor_id = ?) AND avaliacao IS NOT NULL`,
+      [usuarioId, usuarioId]
+    );
+
+    const media = avaliacoes[0].media;
+
+    return res.json({
+      usuario: usuarios[0],
+      estatisticas: {
+        publicacoes: Number(publicacoes[0].total),
+        coletas: Number(coletas[0].total),
+        avaliacao: media !== null ? Number(media) : 5.0
+      }
+    });
+  } catch (error) {
+    console.error("Erro ao buscar perfil público:", error);
+    return res.status(500).json({ erro: "Erro ao consultar perfil público." });
   }
 });
 

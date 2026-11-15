@@ -43,6 +43,9 @@ function App() {
   const [listaMateriais, setListaMateriais] = useState([]);
   const [carregandoMateriais, setCarregandoMateriais] = useState(true);
 
+  // Guarda a quantidade exata de mensagens não lidas
+  const [totalNaoLidas, setTotalNaoLidas] = useState(0);
+
   const carregarMateriais = useCallback(async () => {
     try {
       const data = await api.get("/materiais");
@@ -54,11 +57,29 @@ function App() {
     }
   }, []);
 
+  // Consulta a rota real do chat.js e soma o campo `nao_lidas`
+  const verificarMensagensNaoLidas = useCallback(async () => {
+    if (!usuario) return;
+    try {
+      const conversas = await api.get("/chat/conversas");
+      if (Array.isArray(conversas)) {
+        const soma = conversas.reduce(
+          (acc, conv) => acc + (Number(conv.nao_lidas) || 0),
+          0
+        );
+        setTotalNaoLidas(soma);
+      }
+    } catch {
+      // Silencia erros de checagem em segundo plano
+    }
+  }, [usuario]);
+
   function fazerLogout() {
     localStorage.removeItem("ecojj_token");
     localStorage.removeItem("ecojj_usuario");
 
     setUsuario(null);
+    setTotalNaoLidas(0);
     setTela("login");
   }
 
@@ -106,6 +127,14 @@ function App() {
       isMounted = false;
     };
   }, []);
+
+  // Verifica novas mensagens ao entrar e a cada 8 segundos
+  useEffect(() => {
+    if (!usuario) return;
+    verificarMensagensNaoLidas();
+    const intervalo = setInterval(verificarMensagensNaoLidas, 8000);
+    return () => clearInterval(intervalo);
+  }, [usuario, verificarMensagensNaoLidas]);
 
   useEffect(() => {
     function handleUnauthorized() {
@@ -249,12 +278,37 @@ function App() {
               onClick={() => {
                 setChatMaterial(null);
                 setTela("chat");
+                // Atualiza a contagem logo após abrir o chat
+                setTimeout(verificarMensagensNaoLidas, 1500);
               }}
               style={{
                 fontWeight: tela === "chat" ? "bold" : "normal",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
               }}
             >
               Mensagens
+              {totalNaoLidas > 0 && (
+                <span
+                  style={{
+                    background: "#e53935",
+                    color: "white",
+                    fontSize: "11px",
+                    fontWeight: "bold",
+                    minWidth: "18px",
+                    height: "18px",
+                    padding: "0 5px",
+                    borderRadius: "999px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    lineHeight: 1,
+                  }}
+                >
+                  {totalNaoLidas}
+                </span>
+              )}
             </button>
 
             <button

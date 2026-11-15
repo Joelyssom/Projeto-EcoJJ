@@ -7,8 +7,7 @@ const autenticarToken = require("../middleware/authMiddleware");
 
 // Formata as mensagens para o frontend
 function formatarMensagem(msg, usuarioId) {
-  const minhaMensagem =
-    Number(msg.remetente_id) === Number(usuarioId);
+  const minhaMensagem = Number(msg.remetente_id) === Number(usuarioId);
 
   return {
     id: msg.id,
@@ -20,7 +19,7 @@ function formatarMensagem(msg, usuarioId) {
     lida: Boolean(msg.lida),
     criadoEm: msg.criadoEm,
     mine: minhaMensagem,
-    autor: minhasMensagens = minhaMensagem ? "eu" : "outro" // Mantido compatível
+    autor: minhaMensagem ? "eu" : "outro"
   };
 }
 
@@ -124,19 +123,14 @@ router.get("/conversas", autenticarToken, async (req, res) => {
           tipo: c.outro_usuario_tipo,
           foto: c.outro_usuario_foto || null
         },
-        ultima_mensagem:
-          c.ultima_mensagem || "Conversa iniciada",
-        ultima_data:
-          c.ultima_mensagem_data || c.criadoEm,
+        ultima_mensagem: c.ultima_mensagem || "Conversa iniciada",
+        ultima_data: c.ultima_mensagem_data || c.criadoEm,
         nao_lidas: Number(c.nao_lidas)
       }))
     );
   } catch (error) {
     console.error("Erro ao listar conversas:", error);
-
-    return res.status(500).json({
-      erro: "Erro ao consultar conversas."
-    });
+    return res.status(500).json({ erro: "Erro ao consultar conversas." });
   }
 });
 
@@ -146,13 +140,10 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
   const usuarioId = Number(req.usuario.id);
 
   if (!Number.isInteger(materialId) || materialId <= 0) {
-    return res.status(400).json({
-      erro: "ID do material inválido."
-    });
+    return res.status(400).json({ erro: "ID do material inválido." });
   }
 
   let connection;
-
   try {
     connection = await pool.getConnection();
     await connection.beginTransaction();
@@ -164,223 +155,125 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
 
     if (materiais.length === 0) {
       await connection.rollback();
-      return res.status(404).json({
-        erro: "Material não encontrado."
-      });
+      return res.status(404).json({ erro: "Material não encontrado." });
     }
 
     const material = materiais[0];
 
     if (Number(material.usuario_id) === usuarioId) {
       await connection.rollback();
-      return res.status(400).json({
-        erro: "Você não pode abrir conversa sobre seu próprio anúncio."
-      });
+      return res.status(400).json({ erro: "Você não pode abrir conversa sobre seu próprio anúncio." });
     }
 
     const [conversas] = await connection.execute(
-      `SELECT id
-       FROM conversas
-       WHERE material_id = ?
-         AND anunciante_id = ?
-         AND interessado_id = ?
-       ORDER BY id ASC
-       LIMIT 1`,
+      `SELECT id FROM conversas WHERE material_id = ? AND anunciante_id = ? AND interessado_id = ? ORDER BY id ASC LIMIT 1`,
       [materialId, material.usuario_id, usuarioId]
     );
 
     let conversaId;
-
     if (conversas.length > 0) {
       conversaId = conversas[0].id;
     } else {
       const [resultado] = await connection.execute(
-        `INSERT INTO conversas
-         (material_id, anunciante_id, interessado_id)
-         VALUES (?, ?, ?)`,
+        `INSERT INTO conversas (material_id, anunciante_id, interessado_id) VALUES (?, ?, ?)`,
         [materialId, material.usuario_id, usuarioId]
       );
-
       conversaId = resultado.insertId;
     }
 
     await connection.commit();
-
-    return res.json({
-      id: conversaId
-    });
+    return res.json({ id: conversaId });
   } catch (error) {
     if (connection) await connection.rollback();
-
     console.error("Erro ao iniciar conversa:", error);
-
-    return res.status(500).json({
-      erro: "Erro ao iniciar conversa."
-    });
+    return res.status(500).json({ erro: "Erro ao iniciar conversa." });
   } finally {
     if (connection) connection.release();
   }
 });
 
 // 3. Listar mensagens de uma conversa
-router.get(
-  "/conversas/:id/mensagens",
-  autenticarToken,
-  async (req, res) => {
-    try {
-      const conversaId = Number(req.params.id);
-      const usuarioId = Number(req.usuario.id);
+router.get("/conversas/:id/mensagens", autenticarToken, async (req, res) => {
+  try {
+    const conversaId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
 
-      if (!Number.isInteger(conversaId) || conversaId <= 0) {
-        return res.status(400).json({
-          erro: "ID da conversa inválido."
-        });
-      }
-
-      const [conversas] = await pool.execute(
-        "SELECT * FROM conversas WHERE id = ?",
-        [conversaId]
-      );
-
-      if (conversas.length === 0) {
-        return res.status(404).json({
-          erro: "Conversa não encontrada."
-        });
-      }
-
-      const conversa = conversas[0];
-
-      if (
-        Number(conversa.anunciante_id) !== usuarioId &&
-        Number(conversa.interessado_id) !== usuarioId
-      ) {
-        return res.status(403).json({
-          erro: "Acesso negado. Você não participa desta conversa."
-        });
-      }
-
-      await pool.execute(
-        `UPDATE mensagens
-         SET lida = 1
-         WHERE conversa_id = ?
-           AND remetente_id <> ?
-           AND lida = 0`,
-        [conversaId, usuarioId]
-      );
-
-      const [mensagens] = await pool.execute(
-        `SELECT
-            m.*,
-            u.nome AS remetente_nome,
-            u.foto AS remetente_foto
-         FROM mensagens m
-         JOIN usuarios u ON m.remetente_id = u.id
-         WHERE m.conversa_id = ?
-         ORDER BY m.criadoEm ASC, m.id ASC`,
-        [conversaId]
-      );
-
-      return res.json(
-        mensagens.map((msg) =>
-          formatarMensagem(msg, usuarioId)
-        )
-      );
-    } catch (error) {
-      console.error("Erro ao carregar mensagens:", error);
-
-      return res.status(500).json({
-        erro: "Erro ao carregar mensagens."
-      });
+    if (!Number.isInteger(conversaId) || conversaId <= 0) {
+      return res.status(400).json({ erro: "ID da conversa inválido." });
     }
+
+    const [conversas] = await pool.execute("SELECT * FROM conversas WHERE id = ?", [conversaId]);
+    if (conversas.length === 0) {
+      return res.status(404).json({ erro: "Conversa não encontrada." });
+    }
+
+    const conversa = conversas[0];
+    if (Number(conversa.anunciante_id) !== usuarioId && Number(conversa.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    await pool.execute(
+      `UPDATE mensagens SET lida = 1 WHERE conversa_id = ? AND remetente_id <> ? AND lida = 0`,
+      [conversaId, usuarioId]
+    );
+
+    const [mensagens] = await pool.execute(
+      `SELECT m.*, u.nome AS remetente_nome, u.foto AS remetente_foto FROM mensagens m JOIN usuarios u ON m.remetente_id = u.id WHERE m.conversa_id = ? ORDER BY m.criadoEm ASC, m.id ASC`,
+      [conversaId]
+    );
+
+    return res.json(mensagens.map((msg) => formatarMensagem(msg, usuarioId)));
+  } catch (error) {
+    console.error("Erro ao carregar mensagens:", error);
+    return res.status(500).json({ erro: "Erro ao carregar mensagens." });
   }
-);
+});
 
 // 4. Enviar mensagem
-router.post(
-  "/conversas/:id/mensagens",
-  autenticarToken,
-  async (req, res) => {
-    try {
-      const conversaId = Number(req.params.id);
-      const usuarioId = Number(req.usuario.id);
-      const { texto } = req.body;
+router.post("/conversas/:id/mensagens", autenticarToken, async (req, res) => {
+  try {
+    const conversaId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
+    const { texto } = req.body;
 
-      if (!Number.isInteger(conversaId) || conversaId <= 0) {
-        return res.status(400).json({
-          erro: "ID da conversa inválido."
-        });
-      }
-
-      if (
-        typeof texto !== "string" ||
-        !texto.trim()
-      ) {
-        return res.status(400).json({
-          erro: "A mensagem não pode ser vazia."
-        });
-      }
-
-      const mensagemFinal = texto.trim();
-
-      if (mensagemFinal.length > 2000) {
-        return res.status(400).json({
-          erro: "A mensagem excede o limite permitido de 2000 caracteres."
-        });
-      }
-
-      const [conversas] = await pool.execute(
-        "SELECT * FROM conversas WHERE id = ?",
-        [conversaId]
-      );
-
-      if (conversas.length === 0) {
-        return res.status(404).json({
-          erro: "Conversa não encontrada."
-        });
-      }
-
-      const conversa = conversas[0];
-
-      if (
-        Number(conversa.anunciante_id) !== usuarioId &&
-        Number(conversa.interessado_id) !== usuarioId
-      ) {
-        return res.status(403).json({
-          erro: "Acesso negado. Você não participa desta conversa."
-        });
-      }
-
-      const [resultado] = await pool.execute(
-        `INSERT INTO mensagens
-         (conversa_id, remetente_id, texto)
-         VALUES (?, ?, ?)`,
-        [conversaId, usuarioId, mensagemFinal]
-      );
-
-      const [mensagens] = await pool.execute(
-        `SELECT
-            m.*,
-            u.nome AS remetente_nome,
-            u.foto AS remetente_foto
-         FROM mensagens m
-         JOIN usuarios u ON m.remetente_id = u.id
-         WHERE m.id = ?`,
-        [resultado.insertId]
-      );
-
-      const novaMensagem = mensagens[0];
-
-      return res.status(201).json(
-        formatarMensagem(novaMensagem, usuarioId)
-      );
-    } catch (error) {
-      console.error("Erro ao enviar mensagem:", error);
-
-      return res.status(500).json({
-        erro: "Erro ao enviar mensagem."
-      });
+    if (!Number.isInteger(conversaId) || conversaId <= 0) {
+      return res.status(400).json({ erro: "ID da conversa inválido." });
     }
+
+    if (typeof texto !== "string" || !texto.trim()) {
+      return res.status(400).json({ erro: "A mensagem não pode ser vazia." });
+    }
+
+    const mensagemFinal = texto.trim();
+    if (mensagemFinal.length > 2000) {
+      return res.status(400).json({ erro: "A mensagem excede o limite permitido de 2000 caracteres." });
+    }
+
+    const [conversas] = await pool.execute("SELECT * FROM conversas WHERE id = ?", [conversaId]);
+    if (conversas.length === 0) {
+      return res.status(404).json({ erro: "Conversa não encontrada." });
+    }
+
+    const conversa = conversas[0];
+    if (Number(conversa.anunciante_id) !== usuarioId && Number(conversa.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    const [resultado] = await pool.execute(
+      `INSERT INTO mensagens (conversa_id, remetente_id, texto) VALUES (?, ?, ?)`,
+      [conversaId, usuarioId, mensagemFinal]
+    );
+
+    const [mensagens] = await pool.execute(
+      `SELECT m.*, u.nome AS remetente_nome, u.foto AS remetente_foto FROM mensagens m JOIN usuarios u ON m.remetente_id = u.id WHERE m.id = ?`,
+      [resultado.insertId]
+    );
+
+    return res.status(201).json(formatarMensagem(mensagens[0], usuarioId));
+  } catch (error) {
+    console.error("Erro ao enviar mensagem:", error);
+    return res.status(500).json({ erro: "Erro ao enviar mensagem." });
   }
-);
+});
 
 module.exports = router;

@@ -9,6 +9,9 @@ function Chat({ material }) {
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
 
+  // Estado para o Modal de Perfil Público
+  const [perfilPublico, setPerfilPublico] = useState(null);
+
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -61,7 +64,6 @@ function Chat({ material }) {
     };
   }, [material]);
 
-  // Carrega mensagens da conversa ativa
   const carregarMensagens = useCallback(async (conversaId) => {
     if (!conversaId) return;
     try {
@@ -92,7 +94,6 @@ function Chat({ material }) {
     scrollToBottom();
   }, [mensagens]);
 
-  // Atualização periódica de novas mensagens a cada 5 segundos
   useEffect(() => {
     if (!conversaAtiva) return;
     const interval = setInterval(() => {
@@ -115,13 +116,22 @@ function Chat({ material }) {
         { texto: textoParaEnviar }
       );
       setMensagens((prev) => [...prev, novaMsg]);
-      // Atualiza lista lateral de conversas
       api.get("/chat/conversas").then(setConversas).catch(() => {});
-    } catch (err) {
-      alert(err.message || "Não foi possível enviar a mensagem.");
+    } catch (error) {
+      alert(error.message || "Não foi possível enviar a mensagem.");
       setTextoMensagem(textoParaEnviar);
     } finally {
       setEnviando(false);
+    }
+  }
+
+  async function abrirPerfilPublico(usuarioId) {
+    if (!usuarioId) return;
+    try {
+      const data = await api.get(`/usuarios/${usuarioId}/publico`);
+      setPerfilPublico(data);
+    } catch {
+      alert("Não foi possível carregar os dados do perfil.");
     }
   }
 
@@ -137,8 +147,6 @@ function Chat({ material }) {
         ) : conversas.length === 0 ? (
           <div style={{ padding: "20px", color: "var(--text-light)", fontSize: "13px" }}>
             💬 Nenhuma conversa ativa no momento.
-            <br />
-            Manifeste interesse em um material ou receba propostas para iniciar uma conversa.
           </div>
         ) : (
           conversas.map((c) => {
@@ -149,7 +157,15 @@ function Chat({ material }) {
                 className={`chat-preview ${isAtiva ? "active" : ""}`}
                 onClick={() => setConversaAtiva(c)}
               >
-                <div className="chat-avatar" style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div
+                  className="chat-avatar"
+                  style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                  title="Ver perfil"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    abrirPerfilPublico(c.outro_usuario?.id);
+                  }}
+                >
                   {c.outro_usuario?.foto ? (
                     <img
                       src={c.outro_usuario.foto}
@@ -163,7 +179,15 @@ function Chat({ material }) {
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <strong>{c.outro_usuario?.nome || "Usuário"}</strong>
+                    <strong
+                      style={{ cursor: "pointer" }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        abrirPerfilPublico(c.outro_usuario?.id);
+                      }}
+                    >
+                      {c.outro_usuario?.nome || "Usuário"}
+                    </strong>
                     {c.nao_lidas > 0 && (
                       <span
                         style={{
@@ -196,7 +220,12 @@ function Chat({ material }) {
         {conversaAtiva ? (
           <>
             <div className="chat-header">
-              <div className="chat-avatar" style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <div
+                className="chat-avatar"
+                style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                title="Ver perfil"
+                onClick={() => abrirPerfilPublico(conversaAtiva.outro_usuario?.id)}
+              >
                 {conversaAtiva.outro_usuario?.foto ? (
                   <img
                     src={conversaAtiva.outro_usuario.foto}
@@ -208,7 +237,11 @@ function Chat({ material }) {
                 )}
               </div>
 
-              <div>
+              <div
+                style={{ cursor: "pointer" }}
+                onClick={() => abrirPerfilPublico(conversaAtiva.outro_usuario?.id)}
+                title="Ver perfil"
+              >
                 <strong>{conversaAtiva.outro_usuario?.nome || "Usuário"}</strong>
                 <span>Sobre: {conversaAtiva.material}</span>
               </div>
@@ -271,6 +304,122 @@ function Chat({ material }) {
           </div>
         )}
       </div>
+
+      {/* Modal de Perfil Público */}
+      {perfilPublico && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "100vw",
+            height: "100vh",
+            background: "rgba(0,0,0,0.5)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000
+          }}
+          onClick={() => setPerfilPublico(null)}
+        >
+          <div
+            style={{
+              background: "#fff",
+              padding: "30px",
+              borderRadius: "12px",
+              width: "450px",
+              maxWidth: "90%",
+              boxShadow: "0 4px 20px rgba(0,0,0,0.15)",
+              position: "relative"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => setPerfilPublico(null)}
+              style={{
+                position: "absolute",
+                top: "15px",
+                right: "15px",
+                background: "transparent",
+                border: "none",
+                fontSize: "18px",
+                cursor: "pointer",
+                fontWeight: "bold"
+              }}
+            >
+              ✕
+            </button>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "20px", marginBottom: "20px" }}>
+              <div
+                style={{
+                  width: "80px",
+                  height: "80px",
+                  borderRadius: "50%",
+                  overflow: "hidden",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: "#eee",
+                  fontSize: "30px"
+                }}
+              >
+                {perfilPublico.usuario.foto ? (
+                  <img
+                    src={perfilPublico.usuario.foto}
+                    alt={perfilPublico.usuario.nome}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  perfilPublico.usuario.tipo === "empresa" ? "🏢" : "👤"
+                )}
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "18px" }}>{perfilPublico.usuario.nome}</h3>
+                <span style={{ fontSize: "13px", color: "var(--text-light)" }}>
+                  {perfilPublico.usuario.cidade && perfilPublico.usuario.estado
+                    ? `${perfilPublico.usuario.cidade} - ${perfilPublico.usuario.estado}`
+                    : "Localização não informada"}
+                </span>
+                <div style={{ marginTop: "5px" }}>
+                  <span style={{ background: "#e1f5fe", color: "#0288d1", padding: "2px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "bold" }}>
+                    {perfilPublico.usuario.tipo === "empresa" ? "Empresa / Cooperativa" : "Usuário Comum"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {perfilPublico.usuario.bio && (
+              <p style={{ fontSize: "13px", fontStyle: "italic", color: "#555", marginBottom: "15px" }}>
+                "{perfilPublico.usuario.bio}"
+              </p>
+            )}
+
+            {perfilPublico.usuario.tipo === "empresa" && (
+              <div style={{ background: "#f9f9f9", padding: "10px", borderRadius: "8px", fontSize: "12px", marginBottom: "15px" }}>
+                <div><strong>Razão Social:</strong> {perfilPublico.usuario.razaoSocial || "Não informada"}</div>
+                <div><strong>CNPJ:</strong> {perfilPublico.usuario.cnpj || "Não informado"}</div>
+                <div><strong>Categoria:</strong> {perfilPublico.usuario.categoria || "Não informada"}</div>
+              </div>
+            )}
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px", textAlign: "center", borderTop: "1px solid #eee", paddingTop: "15px" }}>
+              <div>
+                <div style={{ fontSize: "18px", fontWeight: "bold", color: "var(--primary)" }}>{perfilPublico.estatisticas.publicacoes}</div>
+                <div style={{ fontSize: "11px", color: "#777" }}>Publicações</div>
+              </div>
+              <div>
+                <div style={{ fontSize: "18px", fontWeight: "bold", color: "var(--primary)" }}>{perfilPublico.estatisticas.coletas}</div>
+                <div style={{ fontSize: "11px", color: "#777" }}>Coletas</div>
+              </div>
+              <div>
+                <div style={{ fontSize: "18px", fontWeight: "bold", color: "var(--primary)" }}>★ {perfilPublico.estatisticas.avaliacao}</div>
+                <div style={{ fontSize: "11px", color: "#777" }}>Avaliação</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

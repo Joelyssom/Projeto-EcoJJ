@@ -1,6 +1,12 @@
 import { useState, useEffect } from "react";
 import api from "../services/api";
 
+const FATOR_IMPACTO = {
+  co2PorColeta: 0.5,     // kg de CO2 evitado por item coletado
+  aguaPorColeta: 1.2,    // litros de água poupados
+  residuosPorColeta: 1.0 // kg de resíduos destinados corretamente
+};
+
 function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
   const [dadosPerfil, setDadosPerfil] = useState(null);
   const [estatisticas, setEstatisticas] = useState({
@@ -18,7 +24,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
   const [bio, setBio] = useState("");
   const [razaoSocial, setRazaoSocial] = useState("");
   const [categoria, setCategoria] = useState("");
-  
+
   // Estados para a foto de perfil
   const [fotoArquivo, setFotoArquivo] = useState(null);
   const [fotoPreview, setFotoPreview] = useState(null);
@@ -32,7 +38,21 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
   const [salvando, setSalvando] = useState(false);
   const [mensagemSucesso, setMensagemSucesso] = useState("");
+  
+  // Estado para o Toast Flutuante
+  const [toastAtivo, setToastAtivo] = useState(false);
+  const [toastMensagem, setToastMensagem] = useState("");
+
   const [erro, setErro] = useState("");
+
+  // Função para disparar o Toast flutuante
+  function dispararToast(msg) {
+    setToastMensagem(msg);
+    setToastAtivo(true);
+    setTimeout(() => {
+      setToastAtivo(false);
+    }, 4000);
+  }
 
   useEffect(() => {
     let ativo = true;
@@ -108,7 +128,10 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       const res = await api.put("/usuarios/perfil", payload);
 
       setDadosPerfil(res.usuario);
-      setMensagemSucesso("Perfil e foto atualizados com sucesso!");
+      const msgSucessoTexto = "Perfil e foto atualizados com sucesso!";
+      setMensagemSucesso(msgSucessoTexto);
+      dispararToast(msgSucessoTexto); // Dispara o Toast Flutuante
+      
       setEditando(false);
       setFotoArquivo(null);
       setFotoPreview(null);
@@ -123,6 +146,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       setSalvando(false);
     }
   }
+
   async function alterarSenha(e) {
     e.preventDefault();
     setSalvando(true);
@@ -131,7 +155,10 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
     try {
       await api.post("/usuarios/alterar-senha", { senhaAtual, novaSenha });
-      setMensagemSucesso("Senha alterada com sucesso.");
+      const msgSucessoTexto = "Senha alterada com sucesso.";
+      setMensagemSucesso(msgSucessoTexto);
+      dispararToast(msgSucessoTexto);
+      
       setMostrarModalSenha(false);
       setSenhaAtual("");
       setNovaSenha("");
@@ -188,8 +215,44 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
   const u = dadosPerfil || usuarioProp;
   const isEmpresa = u?.tipo === "empresa";
 
+  // Cálculo do Impacto Ambiental Estimado
+  const totalColetas = estatisticas?.coletas || 0;
+  const impactoTotal = {
+    co2: (totalColetas * FATOR_IMPACTO.co2PorColeta).toFixed(1),
+    agua: (totalColetas * FATOR_IMPACTO.aguaPorColeta).toFixed(1),
+    peso: (totalColetas * FATOR_IMPACTO.residuosPorColeta).toFixed(1)
+  };
+
   return (
-    <div className="page-container">
+    <div className="page-container" style={{ position: "relative" }}>
+      
+      {/* TOAST FLUTUANTE DE SUCESSO */}
+      <div
+        style={{
+          position: "fixed",
+          top: "20px",
+          right: "20px",
+          background: "#2e7d32",
+          color: "white",
+          padding: "14px 22px",
+          borderRadius: "12px",
+          boxShadow: "0 6px 20px rgba(0,0,0,0.15)",
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          zIndex: 99999,
+          fontWeight: "600",
+          fontSize: "14px",
+          transition: "all 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55)",
+          transform: toastAtivo ? "translateY(0) scale(1)" : "translateY(-20px) scale(0.9)",
+          opacity: toastAtivo ? 1 : 0,
+          pointerEvents: toastAtivo ? "auto" : "none"
+        }}
+      >
+        <span style={{ fontSize: "18px" }}>✨</span>
+        <span>{toastMensagem}</span>
+      </div>
+
       <div className="page-title">
         <span className="badge">
           {isEmpresa ? "🏢 Conta Empresarial / Cooperativa" : "👤 Conta Pessoal"}
@@ -217,20 +280,21 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
         <div className="form-card" style={{ maxWidth: "650px", margin: "0 auto 30px" }}>
           <h2>Editar Perfil</h2>
           <form onSubmit={salvarEdicao}>
-            
             <div style={{ textAlign: "center", marginBottom: "20px" }}>
-              <div style={{ 
-                width: "90px", 
-                height: "90px", 
-                borderRadius: "50%", 
-                margin: "0 auto 10px", 
-                overflow: "hidden", 
-                background: "#e0e0e0",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                border: "2px solid var(--border)"
-              }}>
+              <div
+                style={{
+                  width: "90px",
+                  height: "90px",
+                  borderRadius: "50%",
+                  margin: "0 auto 10px",
+                  overflow: "hidden",
+                  background: "#e0e0e0",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  border: "2px solid var(--border)"
+                }}
+              >
                 {fotoPreview ? (
                   <img src={fotoPreview} alt="Preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 ) : u?.foto ? (
@@ -278,7 +342,17 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
             )}
 
             <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
-              <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => { setEditando(false); setFotoPreview(null); setFotoArquivo(null); }} disabled={salvando}>
+              <button
+                type="button"
+                className="secondary-button"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setEditando(false);
+                  setFotoPreview(null);
+                  setFotoArquivo(null);
+                }}
+                disabled={salvando}
+              >
                 Cancelar
               </button>
               <button type="submit" className="primary-button" style={{ flex: 1 }} disabled={salvando}>
@@ -301,18 +375,33 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
               <h2>{u?.nome || "Usuário EcoJJ"}</h2>
               <p>{u?.email || "email@email.com"}</p>
               {u?.telefone && <p style={{ fontSize: "13px", color: "var(--text)", marginTop: "4px" }}>📞 {u.telefone}</p>}
-              {u?.cidade && <p style={{ fontSize: "13px", color: "var(--text-light)" }}>📍 {u.cidade}{u.estado ? ` - ${u.estado}` : ""}</p>}
+              {u?.cidade && (
+                <p style={{ fontSize: "13px", color: "var(--text-light)" }}>
+                  📍 {u.cidade}
+                  {u.estado ? ` - ${u.estado}` : ""}
+                </p>
+              )}
               {u?.bio && <p style={{ fontSize: "13px", fontStyle: "italic", marginTop: "6px" }}>"{u.bio}"</p>}
               <div style={{ marginTop: "8px" }}>
-                <span className="profile-type">
-                  {isEmpresa ? "🏢 Empresa Verificada" : "👤 Pessoa Física"}
-                </span>
+                <span className="profile-type">{isEmpresa ? "🏢 Empresa Verificada" : "👤 Pessoa Física"}</span>
               </div>
               {isEmpresa && (
                 <div className="empresa-details" style={{ marginTop: "12px", fontSize: "14px", color: "var(--text-light)" }}>
-                  {u?.razaoSocial && <div><strong>Razão Social:</strong> {u.razaoSocial}</div>}
-                  {u?.cnpj && <div><strong>CNPJ:</strong> {u.cnpj}</div>}
-                  {u?.categoria && <div><strong>Categoria:</strong> {u.categoria}</div>}
+                  {u?.razaoSocial && (
+                    <div>
+                      <strong>Razão Social:</strong> {u.razaoSocial}
+                    </div>
+                  )}
+                  {u?.cnpj && (
+                    <div>
+                      <strong>CNPJ:</strong> {u.cnpj}
+                    </div>
+                  )}
+                  {u?.categoria && (
+                    <div>
+                      <strong>Categoria:</strong> {u.categoria}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -338,6 +427,25 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
             <div>
               <strong>{estatisticas.avaliacao || "5.0"}</strong>
               <span>Média de avaliação</span>
+            </div>
+          </div>
+
+          {/* Dashboard de Impacto Ambiental Estimado */}
+          <div style={{ background: "white", padding: "20px", borderRadius: "14px", border: "1px solid var(--border)", marginTop: "20px" }}>
+            <h3 style={{ marginBottom: "15px", fontSize: "16px", color: "var(--text)" }}>🌍 Seu Impacto Ambiental Estimado</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px", textAlign: "center" }}>
+              <div style={{ background: "#f4f9f4", padding: "12px", borderRadius: "10px" }}>
+                <span style={{ display: "block", fontSize: "18px", fontWeight: "bold", color: "#2e7d32" }}>{impactoTotal.co2} kg</span>
+                <span style={{ fontSize: "12px", color: "var(--text-light)" }}>CO₂ Evitado</span>
+              </div>
+              <div style={{ background: "#f0f4f8", padding: "12px", borderRadius: "10px" }}>
+                <span style={{ display: "block", fontSize: "18px", fontWeight: "bold", color: "#1565c0" }}>{impactoTotal.agua} L</span>
+                <span style={{ fontSize: "12px", color: "var(--text-light)" }}>Água Poupada</span>
+              </div>
+              <div style={{ background: "#fdf8f0", padding: "12px", borderRadius: "10px" }}>
+                <span style={{ display: "block", fontSize: "18px", fontWeight: "bold", color: "#e65100" }}>{impactoTotal.peso} kg</span>
+                <span style={{ fontSize: "12px", color: "var(--text-light)" }}>Resíduos Destinados</span>
+              </div>
             </div>
           </div>
 

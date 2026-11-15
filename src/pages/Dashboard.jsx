@@ -30,6 +30,14 @@ function Dashboard({
     return textoOk && categoriaOk;
   });
 
+  // Cálculo do Impacto Coletivo Global baseado nos materiais cadastrados na plataforma
+  const totalMateriaisGlobal = materiais.length;
+  const impactoGlobal = {
+    co2: (totalMateriaisGlobal * 0.5).toFixed(1),
+    agua: (totalMateriaisGlobal * 1.2).toFixed(1),
+    residuos: (totalMateriaisGlobal * 1.0).toFixed(1)
+  };
+
   return (
     <div className="page-container">
       <section className="dashboard-hero">
@@ -57,6 +65,30 @@ function Dashboard({
           <button className="primary-button" onClick={onPublicar}>
             Publicar material
           </button>
+        </div>
+      </section>
+
+      {/* SEÇÃO DE IMPACTO COLETIVO DA COMUNIDADE */}
+      <section style={{ background: "linear-gradient(135deg, #e8f5e9 0%, #f1f8e9 100%)", padding: "20px 25px", borderRadius: "16px", border: "1px solid #c8e6c9", margin: "25px 0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "20px" }}>
+        <div>
+          <h3 style={{ color: "#2e7d32", fontSize: "18px", marginBottom: "4px" }}>🌱 Impacto Coletivo em João Pessoa</h3>
+          <p style={{ fontSize: "13px", color: "var(--text-light)", margin: 0 }}>
+            Veja o que a nossa comunidade já ajudou a preservar através do EcoJJ:
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "25px", flexWrap: "wrap" }}>
+          <div style={{ textAlign: "center" }}>
+            <span style={{ display: "block", fontSize: "18px", fontWeight: "bold", color: "#2e7d32" }}>{impactoGlobal.co2} kg</span>
+            <span style={{ fontSize: "11px", color: "var(--text-light)", textTransform: "uppercase" }}>CO₂ Evitado</span>
+          </div>
+          <div style={{ textAlign: "center" }}>
+            <span style={{ display: "block", fontSize: "18px", fontWeight: "bold", color: "#1565c0" }}>{impactoGlobal.agua} L</span>
+            <span style={{ fontSize: "11px", color: "var(--text-light)", textTransform: "uppercase" }}>Água Poupada</span>
+          </div>
+          <div style={{ textAlign: "center" }}>
+            <span style={{ display: "block", fontSize: "18px", fontWeight: "bold", color: "#e65100" }}>{impactoGlobal.residuos} kg</span>
+            <span style={{ fontSize: "11px", color: "var(--text-light)", textTransform: "uppercase" }}>Resíduos Reciclados</span>
+          </div>
         </div>
       </section>
 

@@ -29,13 +29,22 @@ const LOCAIS_POR_CIDADE = {
   ]
 };
 
-// Lista plana para buscar coordenadas facilmente ao enviar
 const TODOS_PONTOS = [
   ...LOCAIS_POR_CIDADE["João Pessoa"],
   ...LOCAIS_POR_CIDADE["Santa Rita"],
   ...LOCAIS_POR_CIDADE["Bayeux"],
   { nome: "Outro local / Região Metropolitana - PB", lat: -7.115, lng: -34.863 },
 ];
+
+// Dicas educativas baseadas na categoria identificada pela IA
+const DICAS_RECICLAGEM = {
+  "Plástico": "Dica EcoJJ: Lave levemente o recipiente para remover resíduos de alimentos ou líquidos e retire tampas soltas antes de disponibilizar.",
+  "Papel": "Dica EcoJJ: Mantenha o papel seco e livre de gordura. Caixas de papelão devem ser desmontadas para otimizar o transporte.",
+  "Vidro": "Dica EcoJJ: Enxágue o vidro para retirar resíduos. Se houver peças quebradas, embale-as com segurança para proteger o coletor.",
+  "Metal": "Dica EcoJJ: Amasse latas de alumínio para reduzir o volume e garantir mais eficiência na triagem e armazenamento.",
+  "Eletrônicos": "Dica EcoJJ: Remova pilhas ou baterias removíveis se possível e proteja os conectores contra umidade.",
+  "Outros": "Dica EcoJJ: Certifique-se de que o material está limpo e acondicionado de forma segura para facilitar a recolha."
+};
 
 function Publicar({ onPublicar }) {
   const [imagem, setImagem] = useState(null);
@@ -464,7 +473,7 @@ function Publicar({ onPublicar }) {
 
                   <p
                     style={{
-                      margin: "0",
+                      margin: "0 0 10px 0",
                       fontSize: "12px",
                       lineHeight: "1.4",
                       color: "var(--primary-dark, #0c6b37)",
@@ -472,6 +481,21 @@ function Publicar({ onPublicar }) {
                   >
                     💡 {iaResultado.mensagem}
                   </p>
+
+                  {/* DICA PRÁTICA EDUCATIVA PÓS-IA */}
+                  <div
+                    style={{
+                      background: "#ffffff",
+                      padding: "10px 12px",
+                      borderRadius: "8px",
+                      border: "1px dashed #27ae60",
+                      fontSize: "12px",
+                      color: "#2d3748",
+                      lineHeight: "1.4"
+                    }}
+                  >
+                    {DICAS_RECICLAGEM[iaResultado.categoria] || DICAS_RECICLAGEM["Outros"]}
+                  </div>
                 </>
               ) : iaResultado.status === "MATERIAL_NAO_RECONHECIDO" ? (
                 <div>
@@ -584,11 +608,6 @@ function Publicar({ onPublicar }) {
               }}
             >
               <strong>⚠️ Falha na IA:</strong> {iaMensagem.texto}
-              {iaMensagem.instrucoes && (
-                <div style={{ marginTop: "6px", fontSize: "11px", opacity: 0.9 }}>
-                  {iaMensagem.instrucoes}
-                </div>
-              )}
             </div>
           )}
         </section>
