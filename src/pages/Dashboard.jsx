@@ -51,7 +51,7 @@ function Dashboard({
           </h1>
 
           <p>
-            Conecte-se com pessoas e empresas em João Pessoa para doar, coletar e reaproveitar materiais recicláveis.
+            Conecte-se com pessoas e empresas em João Pessoa e Região para doar, coletar e reaproveitar materiais recicláveis.
           </p>
         </div>
 
@@ -71,7 +71,7 @@ function Dashboard({
       {/* SEÇÃO DE IMPACTO COLETIVO DA COMUNIDADE */}
       <section style={{ background: "linear-gradient(135deg, #e8f5e9 0%, #f1f8e9 100%)", padding: "20px 25px", borderRadius: "16px", border: "1px solid #c8e6c9", margin: "25px 0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "20px" }}>
         <div>
-          <h3 style={{ color: "#2e7d32", fontSize: "18px", marginBottom: "4px" }}>🌱 Impacto Coletivo em João Pessoa</h3>
+          <h3 style={{ color: "#2e7d32", fontSize: "18px", marginBottom: "4px" }}>🌱 Impacto Coletivo em João Pessoa e Região</h3>
           <p style={{ fontSize: "13px", color: "var(--text-light)", margin: 0 }}>
             Veja o que a nossa comunidade já ajudou a preservar através do EcoJJ:
           </p>
@@ -125,7 +125,7 @@ function Dashboard({
 
       <section className="section-header" style={{ alignItems: "center" }}>
         <div>
-          <h2>Materiais disponíveis em João Pessoa</h2>
+          <h2>Materiais disponíveis em João Pessoa e Região</h2>
           <p>
             Anúncios reais cadastrados no banco de dados.
           </p>
@@ -210,6 +210,12 @@ function Dashboard({
         <section className="materials-grid">
           {filtrados.map((item) => {
             const fotoUrl = item.imagem ? getImageUrl(item.imagem) : null;
+            
+            // Tratamento robusto da foto do usuário no card da listagem
+            const rawFotoCard = item.usuario_foto || item.avatar || item.usuario_imagem;
+            const fotoUsuarioCardUrl = rawFotoCard 
+              ? (rawFotoCard.startsWith("data:") || rawFotoCard.startsWith("http") ? rawFotoCard : getImageUrl(rawFotoCard))
+              : null;
 
             return (
               <article
@@ -275,16 +281,29 @@ function Dashboard({
                     📍 {item.localizacao || "João Pessoa - PB"}
                   </p>
 
-                  <div className="material-footer">
-                    <span>
-                      {item.tipoUsuario === "Empresa" ? "🏢" : "👤"}{" "}
-                      {item.usuario}
-                      {item.verificada && <small> ✓ empresa</small>}
-                    </span>
+                  <div className="material-footer" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden" }}>
+                      <div style={{ width: "24px", height: "24px", borderRadius: "50%", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "#eee", flexShrink: 0 }}>
+                        {fotoUsuarioCardUrl ? (
+                          <img
+                            src={fotoUsuarioCardUrl}
+                            alt={item.usuario}
+                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                          />
+                        ) : (
+                          <span style={{ fontSize: "12px" }}>{item.tipoUsuario === "Empresa" ? "🏢" : "👤"}</span>
+                        )}
+                      </div>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "13px" }}>
+                        {item.usuario}
+                        {item.verificada && <small> ✓ empresa</small>}
+                      </span>
+                    </div>
 
                     <span
                       className="status"
                       style={{
+                        flexShrink: 0,
                         background:
                           item.status === "reservado"
                             ? "#fff8e1"

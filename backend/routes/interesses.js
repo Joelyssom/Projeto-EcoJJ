@@ -481,6 +481,15 @@ router.patch("/:id/status", autenticarToken, async (req, res) => {
       );
     }
 
+    // Remove a conversa correspondente caso o status mude para recusado, cancelado ou concluido
+    if (["recusado", "cancelado", "concluido"].includes(novoStatus)) {
+      await connection.execute(
+        `DELETE FROM conversas 
+         WHERE material_id = ? AND interessado_id = ?`,
+        [interesse.material_id, interesse.interessado_id]
+      );
+    }
+
     await connection.commit();
 
     return res.json({
@@ -501,4 +510,3 @@ router.patch("/:id/status", autenticarToken, async (req, res) => {
 });
 
 module.exports = router;
-

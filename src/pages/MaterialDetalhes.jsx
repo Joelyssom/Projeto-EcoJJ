@@ -22,6 +22,12 @@ function MaterialDetalhes({
       usuarioLogado.nome === material.usuario);
 
   const fotoUrl = material.imagem ? getImageUrl(material.imagem) : null;
+  
+  // Tratamento robusto para suportar imagens em Base64, URLs ou caminhos relativos
+  const rawFoto = material.usuario_foto || material.avatar || material.usuario_imagem;
+  const fotoUsuarioUrl = rawFoto 
+    ? (rawFoto.startsWith("data:") || rawFoto.startsWith("http") ? rawFoto : getImageUrl(rawFoto))
+    : null;
 
   async function confirmarInteresse() {
     setErro("");
@@ -155,8 +161,16 @@ function MaterialDetalhes({
           </div>
 
           <div className="seller-card">
-            <div className="seller-avatar">
-              {material.tipoUsuario === "Empresa" ? "🏢" : "👤"}
+            <div className="seller-avatar" style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {fotoUsuarioUrl ? (
+                <img
+                  src={fotoUsuarioUrl}
+                  alt={material.usuario}
+                  style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+                />
+              ) : (
+                material.tipoUsuario === "Empresa" ? "🏢" : "👤"
+              )}
             </div>
 
             <div>

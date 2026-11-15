@@ -51,6 +51,7 @@ async function formatarMaterial(item) {
     imagens: imagens.map((img) => img.caminho),
     usuario_id: item.usuario_id,
     usuario: item.usuario_nome || "Usuário EcoJJ",
+    usuario_foto: item.usuario_foto || null, // 👈 ADICIONADO: Envia a foto do perfil do doador/anunciante
     tipoUsuario: item.usuario_tipo === "empresa" ? "Empresa" : "Pessoa",
     verificada: item.usuario_tipo === "empresa",
   };
@@ -62,7 +63,7 @@ router.get("/", async (req, res) => {
     const { categoria, busca, status = "disponivel" } = req.query;
 
     let sql = `
-      SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo
+      SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo, u.foto AS usuario_foto
       FROM materiais m
       JOIN usuarios u ON m.usuario_id = u.id
       WHERE 1=1
@@ -101,7 +102,7 @@ router.get("/", async (req, res) => {
 router.get("/meus", autenticarToken, async (req, res) => {
   try {
     const [materiais] = await pool.execute(
-      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo
+      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo, u.foto AS usuario_foto
        FROM materiais m
        JOIN usuarios u ON m.usuario_id = u.id
        WHERE m.usuario_id = ?
@@ -118,10 +119,12 @@ router.get("/meus", autenticarToken, async (req, res) => {
 });
 
 // 3. Consultar material por ID
+// 3. Consultar material por ID
+// 3. Consultar material por ID
 router.get("/:id", async (req, res) => {
   try {
     const [materiais] = await pool.execute(
-      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo,
+      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo, u.foto AS usuario_foto,
               u.email AS usuario_email, u.telefone AS usuario_telefone
        FROM materiais m
        JOIN usuarios u ON m.usuario_id = u.id
@@ -129,7 +132,7 @@ router.get("/:id", async (req, res) => {
        LIMIT 1`,
       [req.params.id]
     );
-
+    
     if (!materiais.length) {
       return res.status(404).json({ erro: "Material não encontrado." });
     }
@@ -245,7 +248,7 @@ router.post("/", autenticarToken, receberImagens, async (req, res) => {
     }
 
     const [criados] = await pool.execute(
-      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo
+      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo, u.foto AS usuario_foto
        FROM materiais m
        JOIN usuarios u ON m.usuario_id = u.id
        WHERE m.id = ?`,
@@ -326,7 +329,7 @@ router.put("/:id", autenticarToken, async (req, res) => {
     );
 
     const [atualizados] = await pool.execute(
-      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo
+      `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo, u.foto AS usuario_foto
        FROM materiais m
        JOIN usuarios u ON m.usuario_id = u.id
        WHERE m.id = ?`,
