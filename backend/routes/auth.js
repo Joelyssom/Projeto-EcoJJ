@@ -304,20 +304,45 @@ router.post("/forgot-password", async (req, res) => {
 
     try {
       await transporter.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER || "contato@ecojj.com",
+        from:
+          process.env.SMTP_FROM ||
+          `"Suporte EcoJJ" <${process.env.SMTP_USER}>` ||
+          "contato@ecojj.com",
+        replyTo: process.env.SMTP_USER,
         to: usuario.email,
-        subject: "Recuperação de senha - EcoJJ",
-        text: `Olá, ${usuario.nome}!\n\nSeu código de recuperação de senha do EcoJJ é: ${codigo}\n\nEle expira em 10 minutos. Se você não solicitou a recuperação, ignore este email.\n\nAtenciosamente,\nEquipe EcoJJ`,
+        subject: "Seu código de acesso - EcoJJ",
+        headers: {
+          "X-Priority": "1",
+          "X-MSMail-Priority": "High",
+          Importance: "high",
+        },
+        text: `Olá, ${usuario.nome}!\n\nRecebemos uma solicitação para redefinir a senha da sua conta na plataforma EcoJJ.\n\nSeu código de verificação é: ${codigo}\n\nEste código é válido por 10 minutos. Caso não tenha feito esta solicitação, basta desconsiderar esta mensagem.\n\nAtenciosamente,\nEquipe de Suporte EcoJJ - João Pessoa, PB`,
         html: `
-          <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
-            <h2 style="color: #2e7d32; text-align: center;">EcoJJ</h2>
-            <p>Olá, <strong>${usuario.nome}</strong>!</p>
-            <p>Recebemos uma solicitação para redefinir a senha da sua conta EcoJJ.</p>
-            <p>Seu código de verificação é:</p>
-            <div style="background-color: #e8f5e9; border: 1px dashed #2e7d32; font-size: 28px; font-weight: bold; letter-spacing: 6px; text-align: center; padding: 15px; color: #1b5e20; border-radius: 6px; margin: 20px 0;">
-              ${codigo}
+          <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e0e0e0; border-radius: 10px; background-color: #ffffff; color: #333333;">
+            <div style="text-align: center; padding-bottom: 16px; border-bottom: 1px solid #eeeeee;">
+              <h2 style="color: #2e7d32; margin: 0; font-size: 24px;">EcoJJ</h2>
+              <p style="margin: 4px 0 0; font-size: 12px; color: #777777;">Plataforma de Reciclagem Inteligente</p>
             </div>
-            <p style="font-size: 13px; color: #666;">Este código expira em <strong>10 minutos</strong>. Se você não solicitou a redefinição de senha, ignore este e-mail.</p>
+            
+            <div style="padding: 20px 0;">
+              <p style="font-size: 15px; margin-top: 0;">Olá, <strong>${usuario.nome}</strong>!</p>
+              <p style="font-size: 14px; line-height: 1.5; color: #555555;">
+                Recebemos uma solicitação para redefinir a senha de acesso à sua conta no <strong>EcoJJ</strong>. Utilize o código de verificação abaixo para continuar:
+              </p>
+              
+              <div style="background-color: #f1f8e9; border: 1px solid #c5e1a5; font-size: 30px; font-weight: bold; letter-spacing: 8px; text-align: center; padding: 16px; color: #1b5e20; border-radius: 8px; margin: 24px 0;">
+                ${codigo}
+              </div>
+              
+              <p style="font-size: 13px; line-height: 1.5; color: #666666;">
+                Por segurança, este código expira em <strong>10 minutos</strong>. Se você não solicitou essa alteração, pode ignorar este e-mail com segurança.
+              </p>
+            </div>
+            
+            <div style="padding-top: 16px; border-top: 1px solid #eeeeee; font-size: 12px; color: #888888; text-align: center;">
+              <p style="margin: 0;">Equipe de Suporte EcoJJ • João Pessoa e Região</p>
+              <p style="margin: 4px 0 0;">Esta é uma mensagem automática, mas você pode responder se precisar de ajuda.</p>
+            </div>
           </div>
         `,
       });
