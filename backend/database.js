@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const path = require("path");
@@ -77,6 +76,7 @@ if (usarSqlite) {
         cidade TEXT,
         estado TEXT,
         bio TEXT,
+        foto TEXT,
         criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP
       );
 
@@ -170,12 +170,27 @@ if (usarSqlite) {
 } else {
   const mysql = require("mysql2/promise");
 
+  const dbHost = process.env.DB_HOST || "localhost";
+  const dbPort = Number(process.env.DB_PORT || 3306);
+  const dbUser = process.env.DB_USER || "root";
+  const dbPassword = process.env.DB_PASSWORD || "";
+  const dbName = process.env.DB_NAME || "ecojj";
+
+  const usarSsl =
+    process.env.DB_SSL === "true" ||
+    dbHost.includes("tidbcloud.com");
+
+  const sslConfig = usarSsl
+    ? { minVersion: "TLSv1.2", rejectUnauthorized: true }
+    : undefined;
+
   pool = mysql.createPool({
-    host: process.env.DB_HOST || "localhost",
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || "root",
-    password: process.env.DB_PASSWORD || "",
-    database: process.env.DB_NAME || "ecojj",
+    host: dbHost,
+    port: dbPort,
+    user: dbUser,
+    password: dbPassword,
+    database: dbName,
+    ssl: sslConfig,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
@@ -185,6 +200,24 @@ if (usarSqlite) {
   pool.close = pool.end;
 
   inicializarBanco = async function () {
+    // Garante que o banco de dados exista antes de abrir conexões pelo pool (essencial no TiDB Cloud)
+    const nomeSeguro = dbName.replace(/[^a-zA-Z0-9_]/g, "");
+    const bootstrapConn = await mysql.createConnection({
+      host: dbHost,
+      port: dbPort,
+      user: dbUser,
+      password: dbPassword,
+      ssl: sslConfig,
+    });
+
+    try {
+      await bootstrapConn.query(
+        `CREATE DATABASE IF NOT EXISTS \`${nomeSeguro}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+      );
+    } finally {
+      await bootstrapConn.end();
+    }
+
     const connection = await pool.getConnection();
 
     try {
@@ -202,9 +235,20 @@ if (usarSqlite) {
           cidade VARCHAR(150),
           estado VARCHAR(100),
           bio TEXT,
+          foto VARCHAR(500),
           criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB
       `);
+
+      // Garante a coluna foto caso a tabela usuarios já exista sem ela
+      const [colunasFoto] = await connection.query(
+        `SHOW COLUMNS FROM usuarios LIKE 'foto'`
+      );
+      if (colunasFoto.length === 0) {
+        await connection.query(
+          `ALTER TABLE usuarios ADD COLUMN foto VARCHAR(500) AFTER bio`
+        );
+      }
 
       await connection.query(`
         CREATE TABLE IF NOT EXISTS materiais (
