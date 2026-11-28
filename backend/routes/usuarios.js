@@ -1,13 +1,46 @@
-
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const path = require("path");
 const fs = require("fs");
+const cloudinary = require("cloudinary").v2;
 
 const router = express.Router();
 
 const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
+const upload = require("../middleware/uploadMiddleware");
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
+
+function enviarFotoPerfilParaCloudinary(buffer, pasta = "ecojj/perfis") {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: pasta,
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result);
+      }
+    );
+
+    stream.end(buffer);
+  });
+}
+
+function receberFotoPerfil(req, res, next) {
+  upload.single("foto")(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ erro: err.message });
+    }
+    next();
+  });
+}
 
 // Campos públicos do perfil (incluindo a foto)
 const SQL_PERFIL = `
@@ -70,6 +103,43 @@ router.get("/perfil", autenticarToken, async (req, res) => {
 
     return res.status(500).json({
       erro: "Erro ao consultar perfil."
+    });
+  }
+});
+
+// 1.5 Upload da foto de perfil para o Cloudinary
+router.post("/foto", autenticarToken, receberFotoPerfil, async (req, res) => {
+  try {
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({
+        erro: "Envie uma imagem de perfil válida."
+      });
+    }
+
+    const usuarioId = Number(req.usuario.id);
+    const resultadoUpload = await enviarFotoPerfilParaCloudinary(req.file.buffer);
+    const urlFoto = resultadoUpload.secure_url;
+
+    await pool.execute(
+      "UPDATE usuarios SET foto = ? WHERE id = ?",
+      [urlFoto, usuarioId]
+    );
+
+    const [atualizados] = await pool.execute(
+      `${SQL_PERFIL} WHERE id = ?`,
+      [usuarioId]
+    );
+
+    return res.json({
+      mensagem: "Foto de perfil atualizada com sucesso.",
+      foto: urlFoto,
+      usuario: atualizados[0]
+    });
+  } catch (error) {
+    console.error("Erro ao enviar foto de perfil:", error);
+
+    return res.status(500).json({
+      erro: "Erro ao salvar foto de perfil."
     });
   }
 });
@@ -332,6 +402,10 @@ router.delete("/conta", autenticarToken, async (req, res) => {
     const pastaUploads = path.resolve(__dirname, "..", "uploads");
 
     for (const imagem of imagens) {
+      if (imagem.caminho && /^https?:\/\//i.test(imagem.caminho)) {
+        continue;
+      }
+
       try {
         const nomeArquivo = path.basename(imagem.caminho);
         const caminhoAbsoluto = path.resolve(

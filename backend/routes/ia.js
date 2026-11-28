@@ -177,16 +177,27 @@ function normalizarEstado(estado) {
 }
 
 /**
- * Valida a assinatura de bytes reais (magic bytes) da imagem no disco.
+ * Obtém um Buffer da imagem a partir de um Buffer já carregado ou de um caminho de arquivo no disco.
+ */
+function obterBufferImagem(entrada) {
+  if (!entrada) return null;
+  if (Buffer.isBuffer(entrada)) return entrada;
+  if (typeof entrada === "string" && entrada.trim().length > 0) {
+    return fs.readFileSync(entrada);
+  }
+  return null;
+}
+
+/**
+ * Valida a assinatura de bytes reais (magic bytes) da imagem (Buffer ou caminho de arquivo).
  * Suporta estritamente JPEG, PNG e WebP genuínos.
  */
-function validarAssinaturaImagem(caminhoArquivo) {
+function validarAssinaturaImagem(entradaArquivo) {
   try {
-    const fd = fs.openSync(caminhoArquivo, "r");
-    const buffer = Buffer.alloc(16);
-    const bytesLidos = fs.readSync(fd, buffer, 0, 16, 0);
-    fs.closeSync(fd);
+    const buffer = obterBufferImagem(entradaArquivo);
+    if (!Buffer.isBuffer(buffer)) return null;
 
+    const bytesLidos = buffer.length;
     if (bytesLidos < 4) return null;
 
     // JPEG: FF D8 FF
@@ -239,25 +250,25 @@ DIRETRIZES DE SEGURANÇA E INTEGRIDADE:
 
 CLASSIFICAÇÃO DE STATUS (escolha estritamente uma das 4 opções):
 A) "MATERIAL_IDENTIFICADO":
-   - Use quando houver material reciclável claro (ex.: garrafas PET, caixas de papelão, latas de alumínio, vidros, sucata metálica, placas eletrônicas).
-   - "material": Nome específico e objetivo em português (ex.: "Garrafas PET", "Caixas de Papelão", "Latas de Alumínio", "Potes de Vidro").
-   - "categoria": Escolha uma de: "Papel", "Plástico", "Vidro", "Metal", "Eletrônicos", "Outros".
-   - "estado": Avalie o estado de conservação: "Bom" (limpo/pronto para reuso), "Regular" (precisa de limpeza ou triagem) ou "Usado" (amassado, desgastado ou sucata).
-   - "confianca": Número inteiro de 50 a 100 estimando a certeza da identificação visual do material.
-   - "quantidade": Estime SOMENTE se houver contagem visual evidente (ex.: "10 garrafas", "1 caixa"). Se não for possível contar com segurança, use null.
-   - "descricao": Descrição curta e objetiva (1 a 2 frases) com características visíveis e recomendação ecológica de conservação ou descarte.
+- Use quando houver material reciclável claro (ex.: garrafas PET, caixas de papelão, latas de alumínio, vidros, sucata metálica, placas eletrônicas).
+- "material": Nome específico e objetivo em português (ex.: "Garrafas PET", "Caixas de Papelão", "Latas de Alumínio", "Potes de Vidro").
+- "categoria": Escolha uma de: "Papel", "Plástico", "Vidro", "Metal", "Eletrônicos", "Outros".
+- "estado": Avalie o estado de conservação: "Bom" (limpo/pronto para reuso), "Regular" (precisa de limpeza ou triagem) ou "Usado" (amassado, desgastado ou sucata).
+- "confianca": Número inteiro de 50 a 100 estimando a certeza da identificação visual do material.
+- "quantidade": Estime SOMENTE se houver contagem visual evidente (ex.: "10 garrafas", "1 caixa"). Se não for possível contar com segurança, use null.
+- "descricao": Descrição curta e objetiva (1 a 2 frases) com características visíveis e recomendação ecológica de conservação ou descarte.
 
 B) "MATERIAL_NAO_RECONHECIDO":
-   - Use quando a foto NÃO retratar material reciclável típico (ex.: pessoas, paisagens, comida, animais, roupas, móveis de alvenaria).
-   - Campos: material=null, categoria=null, confianca=0, quantidade=null, estado=null, descricao=null.
+- Use quando a foto NÃO retratar material reciclável típico (ex.: pessoas, paisagens, comida, animais, roupas, móveis de alvenaria).
+- Campos: material=null, categoria=null, confianca=0, quantidade=null, estado=null, descricao=null.
 
 C) "IMAGEM_INCONCLUSIVA":
-   - Use quando a foto for escura, borrada, cortada ou de baixa resolução, não permitindo identificar o material com segurança.
-   - Campos: material=null, categoria=null, confianca=0, quantidade=null, estado=null, descricao=null.
+- Use quando a foto for escura, borrada, cortada ou de baixa resolução, não permitindo identificar o material com segurança.
+- Campos: material=null, categoria=null, confianca=0, quantidade=null, estado=null, descricao=null.
 
 D) "IMAGEM_BLOQUEADA":
-   - Use quando o conteúdo for inadequado, sensível ou fora da proposta ecológica do EcoJJ.
-   - Campos: material=null, categoria=null, confianca=0, quantidade=null, estado=null, descricao=null.
+- Use quando o conteúdo for inadequado, sensível ou fora da proposta ecológica do EcoJJ.
+- Campos: material=null, categoria=null, confianca=0, quantidade=null, estado=null, descricao=null.
 
 RETORNE EXCLUSIVAMENTE UM OBJETO JSON VÁLIDO:
 {
@@ -370,7 +381,8 @@ router.post(
       }
 
       // 2. Validação rigorosa de segurança por assinatura de bytes reais (magic bytes)
-      const mimeReal = validarAssinaturaImagem(file.path);
+      const entradaImagem = file.buffer || file.path;
+      const mimeReal = validarAssinaturaImagem(entradaImagem);
       if (!mimeReal) {
         return res.status(400).json({
           sucesso: false,
@@ -384,7 +396,13 @@ router.post(
       );
 
       // 3. Conversão segura em Base64
-      const buffer = fs.readFileSync(file.path);
+      const buffer = obterBufferImagem(entradaImagem);
+      if (!buffer) {
+        return res.status(400).json({
+          sucesso: false,
+          erro: "Não foi possível ler os dados da imagem enviada.",
+        });
+      }
       const base64Data = buffer.toString("base64");
       const dataUri = `data:${mimeReal};base64,${base64Data}`;
 
@@ -392,9 +410,9 @@ router.post(
 
       // 4. Estratégia de repetição automática com backoff exponencial para erros temporários
       const MAX_TENTATIVAS = 2;
-      const TIMEOUT_TOTAL_MS = 60000; // 60s de limite global para todas as tentativas
-      const TIMEOUT_TENTATIVA_MS = 35000; // 35s por tentativa individual (comporta fila e raciocínio multimodal do modelo)
-      const MAX_TOKENS_CONFIG = 2048; // Margem segura para comportar tokens de raciocínio (700-900) + JSON completo
+      const TIMEOUT_TOTAL_MS = 60000;
+      const TIMEOUT_TENTATIVA_MS = 35000;
+      const MAX_TOKENS_CONFIG = 2048;
       const DELAY_BASE_MS = process.env.NODE_ENV === "test" ? 50 : 1000;
 
       const controllerGeral = new AbortController();
@@ -464,11 +482,9 @@ router.post(
 
           aiErrorText = await aiResponse.text();
 
-          // Repetir automaticamente APENAS para erros transitórios (5xx ou 429)
           const isTransient = aiResponse.status === 429 || aiResponse.status >= 500;
 
           if (!isTransient || tentativa === MAX_TENTATIVAS) {
-            // Não repete para 400, 401, 402, 404 ou se esgotou as tentativas
             break;
           }
 
@@ -582,7 +598,6 @@ router.post(
       const choice = aiData.choices?.[0];
       let rawText = choice?.message?.content?.trim() || "";
 
-      // Fallback defensivo para modelos com raciocínio interno (caso o JSON seja retornado no bloco de reasoning)
       if (!rawText && choice?.message?.reasoning) {
         console.log("[IA] Conteúdo principal vazio; utilizando raciocínio interno do modelo como fallback.");
         rawText = choice.message.reasoning.trim();
@@ -689,7 +704,6 @@ router.post(
         ? Math.max(0, Math.min(100, Math.round(rawConfianca)))
         : 90;
 
-      // Se a confiança for excessivamente baixa ou o material for vazio, reclassifica com segurança
       if (confianca < 40 || !material) {
         return res.json({
           sucesso: true,

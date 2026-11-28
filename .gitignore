@@ -38,3 +38,6 @@ backend/uploads/*
 
 
 backend/.env
+
+# Dumps SQL temporários
+*.sql

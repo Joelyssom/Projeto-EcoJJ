@@ -38,7 +38,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
   const [salvando, setSalvando] = useState(false);
   const [mensagemSucesso, setMensagemSucesso] = useState("");
-  
+
   // Estado para o Toast Flutuante
   const [toastAtivo, setToastAtivo] = useState(false);
   const [toastMensagem, setToastMensagem] = useState("");
@@ -86,7 +86,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
   }, []);
 
   function handleFotoChange(e) {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (file) {
       setFotoArquivo(file);
       setFotoPreview(URL.createObjectURL(file));
@@ -100,20 +100,22 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
     setMensagemSucesso("");
 
     try {
-      const converterParaBase64 = (file) => {
-        return new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.readAsDataURL(file);
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = (error) => reject(error);
-        });
-      };
+      let usuarioAtualizado = dadosPerfil;
 
-      let fotoBase64 = dadosPerfil?.foto || "";
+      // 1. Se o usuário escolheu uma nova foto, envia para o Cloudinary via /usuarios/foto
       if (fotoArquivo) {
-        fotoBase64 = await converterParaBase64(fotoArquivo);
+        const formData = new FormData();
+        formData.append("foto", fotoArquivo);
+
+        const resFoto = await api.upload("/usuarios/foto", formData);
+        if (resFoto?.usuario) {
+          usuarioAtualizado = resFoto.usuario;
+        } else if (resFoto?.foto) {
+          usuarioAtualizado = { ...(usuarioAtualizado || {}), foto: resFoto.foto };
+        }
       }
 
+      // 2. Atualiza os demais dados do perfil (sem sobrescrever 'foto' com base64)
       const payload = {
         nome,
         telefone,
@@ -121,27 +123,32 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
         estado,
         bio,
         razaoSocial,
-        categoria,
-        foto: fotoBase64
+        categoria
       };
 
       const res = await api.put("/usuarios/perfil", payload);
+      const finalUsuario = res?.usuario || usuarioAtualizado;
 
-      setDadosPerfil(res.usuario);
+      setDadosPerfil(finalUsuario);
       const msgSucessoTexto = "Perfil e foto atualizados com sucesso!";
       setMensagemSucesso(msgSucessoTexto);
-      dispararToast(msgSucessoTexto); // Dispara o Toast Flutuante
-      
+      dispararToast(msgSucessoTexto);
+
       setEditando(false);
       setFotoArquivo(null);
       setFotoPreview(null);
 
-      if (onAtualizarUsuario) {
-        onAtualizarUsuario(res.usuario);
+      if (onAtualizarUsuario && finalUsuario) {
+        onAtualizarUsuario(finalUsuario);
       }
     } catch (err) {
       console.error("DETALHE DO ERRO NO BACKEND:", err.response?.data || err);
-      setErro(err.response?.data?.mensagem || err.message || "Erro ao atualizar dados do perfil.");
+      setErro(
+        err.response?.data?.erro ||
+        err.response?.data?.mensagem ||
+        err.message ||
+        "Erro ao atualizar dados do perfil."
+      );
     } finally {
       setSalvando(false);
     }
@@ -158,7 +165,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       const msgSucessoTexto = "Senha alterada com sucesso.";
       setMensagemSucesso(msgSucessoTexto);
       dispararToast(msgSucessoTexto);
-      
+
       setMostrarModalSenha(false);
       setSenhaAtual("");
       setNovaSenha("");
@@ -225,7 +232,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
   return (
     <div className="page-container" style={{ position: "relative" }}>
-      
+
       {/* TOAST FLUTUANTE DE SUCESSO */}
       <div
         style={{

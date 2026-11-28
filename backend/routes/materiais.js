@@ -1,23 +1,34 @@
-
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
+const cloudinary = require("cloudinary").v2;
 const router = express.Router();
 
 const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
 const upload = require("../middleware/uploadMiddleware");
 
-function limparArquivos(files = []) {
-  for (const file of files) {
-    try {
-      if (file.path && fs.existsSync(file.path)) {
-        fs.unlinkSync(file.path);
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
+
+function enviarBufferParaCloudinary(buffer, pasta = "ecojj/materiais") {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: pasta,
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result);
       }
-    } catch (error) {
-      console.warn("Erro ao limpar arquivo:", error.message);
-    }
-  }
+    );
+
+    stream.end(buffer);
+  });
 }
 
 async function formatarMaterial(item) {
@@ -51,7 +62,7 @@ async function formatarMaterial(item) {
     imagens: imagens.map((img) => img.caminho),
     usuario_id: item.usuario_id,
     usuario: item.usuario_nome || "Usuário EcoJJ",
-    usuario_foto: item.usuario_foto || null, // 👈 ADICIONADO: Envia a foto do perfil do doador/anunciante
+    usuario_foto: item.usuario_foto || null,
     tipoUsuario: item.usuario_tipo === "empresa" ? "Empresa" : "Pessoa",
     verificada: item.usuario_tipo === "empresa",
   };
@@ -119,8 +130,6 @@ router.get("/meus", autenticarToken, async (req, res) => {
 });
 
 // 3. Consultar material por ID
-// 3. Consultar material por ID
-// 3. Consultar material por ID
 router.get("/:id", async (req, res) => {
   try {
     const [materiais] = await pool.execute(
@@ -132,7 +141,7 @@ router.get("/:id", async (req, res) => {
        LIMIT 1`,
       [req.params.id]
     );
-    
+
     if (!materiais.length) {
       return res.status(404).json({ erro: "Material não encontrado." });
     }
@@ -180,7 +189,6 @@ router.post("/", autenticarToken, receberImagens, async (req, res) => {
     const descricaoFinal = (descricao || "").trim();
 
     if (!tituloFinal || !categoriaFinal || !quantidadeFinal) {
-      limparArquivos(req.files);
       return res.status(400).json({
         erro: "Título/material, categoria e quantidade são obrigatórios.",
       });
@@ -195,8 +203,16 @@ router.post("/", autenticarToken, receberImagens, async (req, res) => {
       (latFinal !== null && !Number.isFinite(latFinal)) ||
       (lngFinal !== null && !Number.isFinite(lngFinal))
     ) {
-      limparArquivos(req.files);
       return res.status(400).json({ erro: "Latitude ou longitude inválida." });
+    }
+
+    const arquivos = req.files || [];
+    const urlsEnviadas = [];
+
+    for (const file of arquivos) {
+      if (!file.buffer) continue;
+      const uploadResult = await enviarBufferParaCloudinary(file.buffer);
+      urlsEnviadas.push(uploadResult.secure_url);
     }
 
     const connection = await pool.getConnection();
@@ -226,13 +242,13 @@ router.post("/", autenticarToken, receberImagens, async (req, res) => {
 
       novoMaterialId = resultado.insertId;
 
-      for (const [index, file] of (req.files || []).entries()) {
+      for (const [index, urlImagem] of urlsEnviadas.entries()) {
         await connection.execute(
           `INSERT INTO material_imagens (material_id, caminho, principal)
            VALUES (?, ?, ?)`,
           [
             novoMaterialId,
-            `/uploads/${file.filename}`,
+            urlImagem,
             index === 0 ? 1 : 0,
           ]
         );
@@ -241,7 +257,6 @@ router.post("/", autenticarToken, receberImagens, async (req, res) => {
       await connection.commit();
     } catch (error) {
       await connection.rollback();
-      limparArquivos(req.files);
       throw error;
     } finally {
       connection.release();
@@ -346,7 +361,7 @@ router.put("/:id", autenticarToken, async (req, res) => {
   }
 });
 
-// 6. Excluir anúncio próprio e arquivos associados
+// 6. Excluir anúncio próprio e arquivos locais legados (se existirem)
 router.delete("/:id", autenticarToken, async (req, res) => {
   try {
     const { id } = req.params;
@@ -376,6 +391,10 @@ router.delete("/:id", autenticarToken, async (req, res) => {
     await pool.execute("DELETE FROM materiais WHERE id = ?", [id]);
 
     for (const img of imagens) {
+      if (img.caminho && /^https?:\/\//i.test(img.caminho)) {
+        continue;
+      }
+
       try {
         const nomeArquivo = path.basename(img.caminho);
         const caminhoAbsoluto = path.join(
