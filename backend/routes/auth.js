@@ -4,7 +4,6 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
 
 const router = express.Router();
 
@@ -12,33 +11,100 @@ const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
 const { getJwtSecret } = require("../jwtConfig");
 
+const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+
 function obterSegredoJWT() {
   return getJwtSecret();
 }
 
-function criarTransporterPadrao() {
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT || 465);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-
-  const config = {
-    host,
-    port,
-    secure: process.env.SMTP_SECURE === "true" || port === 465,
-  };
-
-  if (user && pass) {
-    config.auth = { user, pass };
-  }
-
-  return nodemailer.createTransport(config);
+function extrairEmailRemetente(remetenteBruto) {
+  if (!remetenteBruto) return "";
+  const match = String(remetenteBruto).match(/<([^>]+)>/);
+  return (match ? match[1] : String(remetenteBruto)).trim();
 }
 
-let transporter = criarTransporterPadrao();
+function extrairNomeRemetente(remetenteBruto) {
+  if (!remetenteBruto) return "Suporte EcoJJ";
+  const match = String(remetenteBruto).match(/^"?([^"<]+)"?\s*</);
+  return (match ? match[1] : process.env.BREVO_SENDER_NAME || "Suporte EcoJJ").trim();
+}
+
+function criarTransporterBrevoPadrao() {
+  return {
+    async sendMail(options) {
+      const apiKey = process.env.BREVO_API_KEY;
+      if (!apiKey) {
+        throw new Error("BREVO_API_KEY não configurada no ambiente.");
+      }
+
+      const remetenteConfigurado =
+        process.env.BREVO_SENDER_EMAIL ||
+        process.env.SMTP_FROM ||
+        process.env.SMTP_USER;
+
+      const senderEmail = extrairEmailRemetente(remetenteConfigurado);
+      const senderName =
+        process.env.BREVO_SENDER_NAME || extrairNomeRemetente(remetenteConfigurado);
+
+      if (!senderEmail) {
+        throw new Error("E-mail remetente do Brevo não configurado.");
+      }
+
+      const destinatarios = Array.isArray(options.to) ? options.to : [options.to];
+      const toList = destinatarios
+        .filter(Boolean)
+        .map((endereco) => ({ email: String(endereco).trim() }));
+
+      if (toList.length === 0) {
+        throw new Error("Destinatário de e-mail inválido.");
+      }
+
+      const payload = {
+        sender: {
+          name: senderName,
+          email: senderEmail,
+        },
+        to: toList,
+        subject: options.subject,
+        textContent: options.text,
+        htmlContent: options.html,
+      };
+
+      const replyToEmail = extrairEmailRemetente(options.replyTo || senderEmail);
+      if (replyToEmail) {
+        payload.replyTo = { email: replyToEmail };
+      }
+
+      const response = await fetch(BREVO_API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-key": apiKey,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const dadosResposta = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const detalhe =
+          dadosResposta.message ||
+          dadosResposta.error ||
+          `HTTP ${response.status}`;
+        throw new Error(`Falha no envio via Brevo API: ${detalhe}`);
+      }
+
+      return {
+        messageId: dadosResposta.messageId || "brevo-enviado",
+      };
+    },
+  };
+}
+
+let transporter = criarTransporterBrevoPadrao();
 
 function setTransporter(novoTransporter) {
-  transporter = novoTransporter;
+  transporter = novoTransporter || criarTransporterBrevoPadrao();
 }
 
 function gerarHashCodigo(codigo) {
@@ -303,19 +369,17 @@ router.post("/forgot-password", async (req, res) => {
     );
 
     try {
+      const remetentePadrao =
+        process.env.BREVO_SENDER_EMAIL ||
+        process.env.SMTP_FROM ||
+        process.env.SMTP_USER ||
+        "contato@ecojj.com";
+
       await transporter.sendMail({
-        from:
-          process.env.SMTP_FROM ||
-          `"Suporte EcoJJ" <${process.env.SMTP_USER}>` ||
-          "contato@ecojj.com",
-        replyTo: process.env.SMTP_USER,
+        from: `"Suporte EcoJJ" <${extrairEmailRemetente(remetentePadrao)}>`,
+        replyTo: extrairEmailRemetente(remetentePadrao),
         to: usuario.email,
         subject: "Seu código de acesso - EcoJJ",
-        headers: {
-          "X-Priority": "1",
-          "X-MSMail-Priority": "High",
-          Importance: "high",
-        },
         text: `Olá, ${usuario.nome}!\n\nRecebemos uma solicitação para redefinir a senha da sua conta na plataforma EcoJJ.\n\nSeu código de verificação é: ${codigo}\n\nEste código é válido por 10 minutos. Caso não tenha feito esta solicitação, basta desconsiderar esta mensagem.\n\nAtenciosamente,\nEquipe de Suporte EcoJJ - João Pessoa, PB`,
         html: `
           <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e0e0e0; border-radius: 10px; background-color: #ffffff; color: #333333;">
@@ -352,7 +416,7 @@ router.post("/forgot-password", async (req, res) => {
         [usuario.id]
       );
 
-      console.error("DETALHE DO ERRO NO NODEMAILER:", emailError);
+      console.error("DETALHE DO ERRO NO ENVIO DE E-MAIL:", emailError);
       console.error("Erro ao enviar código por email:", emailError.message);
 
       return res.status(500).json({
