@@ -1,12 +1,19 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:3001/api";
+const rawApiUrl =
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "https://projeto-ecojj.onrender.com/api";
+
+const normalizedUrl = rawApiUrl.replace(/\/+$/, "");
+const API_BASE_URL = normalizedUrl.endsWith("/api")
+  ? normalizedUrl
+  : `${normalizedUrl}/api`;
 
 function getServerBaseUrl() {
   try {
     const url = new URL(API_BASE_URL);
     return `${url.protocol}//${url.host}`;
   } catch {
-    return "http://localhost:3001";
+    return "https://projeto-ecojj.onrender.com";
   }
 }
 
