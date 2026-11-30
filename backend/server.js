@@ -1,4 +1,3 @@
-
 const path = require("path");
 const express = require("express");
 const cors = require("cors");
@@ -24,6 +23,8 @@ const allowedOrigins = process.env.CORS_ORIGIN
       "http://localhost:5174",
       "http://127.0.0.1:5174",
       "http://localhost:3000",
+      "https://projeto-ecojj-6kb5ha7o4-eco-jj.vercel.app",
+      "https://projeto-ecojj-git-principal-eco-jj.vercel.app",
     ];
 
 app.use(
@@ -32,6 +33,7 @@ app.use(
       if (
         !origin ||
         allowedOrigins.includes(origin) ||
+        origin.endsWith(".vercel.app") ||
         process.env.NODE_ENV !== "production"
       ) {
         return callback(null, true);
