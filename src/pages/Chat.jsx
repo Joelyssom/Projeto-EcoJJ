@@ -1,6 +1,33 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import api from "../services/api";
 
+function formatarHora(dataValor) {
+  if (!dataValor) return "";
+
+  let data;
+  if (dataValor instanceof Date) {
+    data = dataValor;
+  } else if (typeof dataValor === "string") {
+    const temOffset =
+      dataValor.endsWith("Z") ||
+      /[+-]\d{2}:?\d{2}$/.test(dataValor.trim());
+    const normalizada = temOffset
+      ? dataValor.trim()
+      : `${dataValor.trim().replace(" ", "T")}Z`;
+    data = new Date(normalizada);
+  } else {
+    data = new Date(dataValor);
+  }
+
+  if (Number.isNaN(data.getTime())) return "";
+
+  return data.toLocaleTimeString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function Chat({ material }) {
   const [conversas, setConversas] = useState([]);
   const [conversaAtiva, setConversaAtiva] = useState(null);
@@ -267,10 +294,7 @@ function Chat({ material }) {
                         marginTop: "4px"
                       }}
                     >
-                      {new Date(msg.criadoEm).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit"
-                      })}
+                      {formatarHora(msg.criadoEm)}
                     </div>
                   </div>
                 ))
