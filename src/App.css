@@ -950,16 +950,38 @@
     grid-template-columns: 1fr;
   }
 
-  .main-nav {
-    display: none;
-  }
-
 }
 
 @media (max-width: 650px) {
 
   .header-content {
-    padding: 0 15px;
+    padding: 0 12px;
+    gap: 10px;
+  }
+
+  .logo {
+    font-size: 18px;
+  }
+
+  .logo span {
+    font-size: 20px;
+  }
+
+  .main-nav {
+    overflow-x: auto;
+    white-space: nowrap;
+    gap: 2px;
+    scrollbar-width: none;
+  }
+
+  .main-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .main-nav button {
+    padding: 7px 9px;
+    font-size: 12px;
+    flex-shrink: 0;
   }
 
   .header-user span {
