@@ -1,7 +1,28 @@
 import { useState, useEffect } from "react";
-import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet";
+import L from "leaflet";
+import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import api from "../services/api";
+
+const customPin = L.divIcon({
+  className: "custom-eco-pin",
+  html: `<div style="background: #2e7d32; color: white; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; box-shadow: 0 3px 8px rgba(0,0,0,0.35); border: 2px solid white; cursor: grab;">♻️</div>`,
+  iconSize: [34, 34],
+  iconAnchor: [17, 34],
+  popupAnchor: [0, -34],
+});
+
+function AtualizarCentroMapa({ posicao }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (posicao && Array.isArray(posicao) && posicao.length === 2) {
+      map.setView(posicao, map.getZoom(), { animate: true });
+    }
+  }, [posicao, map]);
+
+  return null;
+}
 
 // Componente auxiliar para capturar o clique livre e pino arrastável no mapa
 function SeletorDePonto({ posicao, setPosicao }) {
@@ -12,8 +33,9 @@ function SeletorDePonto({ posicao, setPosicao }) {
   });
 
   return posicao === null ? null : (
-    <Marker 
-      position={posicao} 
+    <Marker
+      position={posicao}
+      icon={customPin}
       draggable={true}
       eventHandlers={{
         dragend(e) {
@@ -732,6 +754,7 @@ function Publicar({ onPublicar }) {
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                   />
+                  <AtualizarCentroMapa posicao={posicaoSelecionada} />
                   <SeletorDePonto posicao={posicaoSelecionada} setPosicao={setPosicaoSelecionada} />
                 </MapContainer>
               </div>
