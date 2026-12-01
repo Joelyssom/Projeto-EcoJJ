@@ -817,6 +817,10 @@
   margin-top: 4px;
 }
 
+.mobile-back-chat-btn {
+  display: none;
+}
+
 .messages {
   flex: 1;
   padding: 25px;
@@ -1028,10 +1032,37 @@
 
   .chat-page {
     grid-template-columns: 1fr;
+    height: auto;
+    min-height: calc(100vh - 64px);
   }
 
   .chat-list {
-    display: none;
+    display: block;
+    width: 100%;
+    border-right: none;
+    padding: 16px;
+  }
+
+  .chat-window {
+    min-height: calc(100vh - 64px);
+  }
+
+  .message {
+    max-width: 85%;
+  }
+
+  .mobile-back-chat-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    font-weight: 700;
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
   }
 
   .profile-card {
