@@ -831,11 +831,14 @@
 }
 
 .message {
-  max-width: 65%;
+  max-width: min(520px, 65%);
+  width: fit-content;
   padding: 12px 15px;
   background: #f1f4f2;
   border-radius: 14px;
   align-self: flex-start;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .message.mine {
@@ -1048,7 +1051,7 @@
   }
 
   .message {
-    max-width: 85%;
+    max-width: min(320px, 85%);
   }
 
   .mobile-back-chat-btn {
