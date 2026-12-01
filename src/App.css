@@ -767,6 +767,8 @@
 .chat-list {
   border-right: 1px solid var(--border);
   padding: 25px;
+  min-width: 0;
+  overflow-y: auto;
 }
 
 .chat-preview {
@@ -774,12 +776,19 @@
   display: flex;
   gap: 12px;
   border-bottom: 1px solid var(--border);
+  overflow: hidden;
 }
 
 .chat-preview.active {
   background: var(--primary-light);
   border-radius: 10px;
   padding: 15px;
+}
+
+.chat-preview > div:last-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .chat-preview div:last-child strong,
@@ -796,6 +805,7 @@
 .chat-window {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .chat-header {
@@ -1037,17 +1047,24 @@
     grid-template-columns: 1fr;
     height: auto;
     min-height: calc(100vh - 64px);
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   .chat-list {
     display: block;
     width: 100%;
+    max-width: 100%;
     border-right: none;
     padding: 16px;
+    overflow-x: hidden;
+    box-sizing: border-box;
   }
 
   .chat-window {
     min-height: calc(100vh - 64px);
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   .message {

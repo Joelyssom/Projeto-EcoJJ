@@ -236,8 +236,8 @@ function Chat({ material }) {
                     )}
                   </div>
 
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                  <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
                       <strong
                         style={{ cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
                         onClick={(e) => {
@@ -266,7 +266,17 @@ function Chat({ material }) {
                     <span style={{ display: "block", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
                       📦 {c.material}
                     </span>
-                    <small style={{ color: "var(--text-light)", fontSize: "11px", display: "block", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
+                    <small
+                      style={{
+                        color: "var(--text-light)",
+                        fontSize: "11px",
+                        display: "block",
+                        textOverflow: "ellipsis",
+                        overflow: "hidden",
+                        whiteSpace: "nowrap",
+                        marginTop: "2px"
+                      }}
+                    >
                       {c.ultima_mensagem}
                     </small>
                   </div>
