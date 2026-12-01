@@ -35,6 +35,10 @@ function Chat({ material }) {
   const [textoMensagem, setTextoMensagem] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 650 : false
+  );
+  const [mostrarListaMobile, setMostrarListaMobile] = useState(true);
 
   // Estado para o Modal de Perfil Público
   const [perfilPublico, setPerfilPublico] = useState(null);
@@ -44,6 +48,14 @@ function Chat({ material }) {
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
+
+  useEffect(() => {
+    function handleResize() {
+      setIsMobile(window.innerWidth <= 650);
+    }
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -59,6 +71,7 @@ function Chat({ material }) {
             const match = data.find((c) => c.id === material.conversa_id);
             if (match) {
               setConversaAtiva(match);
+              setMostrarListaMobile(false);
               setCarregando(false);
               return;
             }
@@ -70,12 +83,19 @@ function Chat({ material }) {
             if (!isMounted) return;
             setConversas(novaLista);
             const selecionada = novaLista.find((c) => c.id === res.id);
-            if (selecionada) setConversaAtiva(selecionada);
+            if (selecionada) {
+              setConversaAtiva(selecionada);
+              setMostrarListaMobile(false);
+            }
           } catch {
-            if (data.length > 0) setConversaAtiva(data[0]);
+            if (data.length > 0) {
+              setConversaAtiva(data[0]);
+              setMostrarListaMobile(true);
+            }
           }
         } else if (data.length > 0) {
           setConversaAtiva(data[0]);
+          setMostrarListaMobile(true);
         }
       } catch (err) {
         console.warn("Erro ao carregar conversas:", err.message);
@@ -162,172 +182,202 @@ function Chat({ material }) {
     }
   }
 
+  function selecionarConversa(conversa) {
+    setConversaAtiva(conversa);
+    if (isMobile) {
+      setMostrarListaMobile(false);
+    }
+  }
+
+  const exibirLista = !isMobile || mostrarListaMobile;
+  const exibirJanela = !isMobile || !mostrarListaMobile;
+
   return (
     <div className="chat-page">
-      <div className="chat-list">
-        <h2>Mensagens</h2>
+      {exibirLista && (
+        <div className="chat-list">
+          <h2>Mensagens</h2>
 
-        {carregando ? (
-          <div style={{ padding: "20px", color: "var(--text-light)", fontSize: "14px" }}>
-            ⏳ Carregando conversas...
-          </div>
-        ) : conversas.length === 0 ? (
-          <div style={{ padding: "20px", color: "var(--text-light)", fontSize: "13px" }}>
-            💬 Nenhuma conversa ativa no momento.
-          </div>
-        ) : (
-          conversas.map((c) => {
-            const isAtiva = conversaAtiva && conversaAtiva.id === c.id;
-            return (
-              <div
-                key={c.id}
-                className={`chat-preview ${isAtiva ? "active" : ""}`}
-                onClick={() => setConversaAtiva(c)}
-              >
+          {carregando ? (
+            <div style={{ padding: "20px", color: "var(--text-light)", fontSize: "14px" }}>
+              ⏳ Carregando conversas...
+            </div>
+          ) : conversas.length === 0 ? (
+            <div style={{ padding: "20px", color: "var(--text-light)", fontSize: "13px" }}>
+              💬 Nenhuma conversa ativa no momento.
+            </div>
+          ) : (
+            conversas.map((c) => {
+              const isAtiva = conversaAtiva && conversaAtiva.id === c.id;
+              return (
+                <div
+                  key={c.id}
+                  className={`chat-preview ${isAtiva && !isMobile ? "active" : ""}`}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => selecionarConversa(c)}
+                >
+                  <div
+                    className="chat-avatar"
+                    style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
+                    title="Ver perfil"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      abrirPerfilPublico(c.outro_usuario?.id);
+                    }}
+                  >
+                    {c.outro_usuario?.foto ? (
+                      <img
+                        src={c.outro_usuario.foto}
+                        alt={c.outro_usuario?.nome}
+                        style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+                      />
+                    ) : (
+                      c.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                      <strong
+                        style={{ cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          abrirPerfilPublico(c.outro_usuario?.id);
+                        }}
+                      >
+                        {c.outro_usuario?.nome || "Usuário"}
+                      </strong>
+                      {c.nao_lidas > 0 && (
+                        <span
+                          style={{
+                            background: "var(--primary)",
+                            color: "white",
+                            borderRadius: "10px",
+                            padding: "1px 6px",
+                            fontSize: "10px",
+                            fontWeight: "bold",
+                            flexShrink: 0
+                          }}
+                        >
+                          {c.nao_lidas}
+                        </span>
+                      )}
+                    </div>
+                    <span style={{ display: "block", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
+                      📦 {c.material}
+                    </span>
+                    <small style={{ color: "var(--text-light)", fontSize: "11px", display: "block", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
+                      {c.ultima_mensagem}
+                    </small>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {exibirJanela && (
+        <div className="chat-window">
+          {conversaAtiva ? (
+            <>
+              <div className="chat-header">
+                {isMobile && (
+                  <button
+                    type="button"
+                    className="mobile-back-chat-btn"
+                    onClick={() => setMostrarListaMobile(true)}
+                  >
+                    ← Conversas
+                  </button>
+                )}
+
                 <div
                   className="chat-avatar"
-                  style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                  style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
                   title="Ver perfil"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    abrirPerfilPublico(c.outro_usuario?.id);
-                  }}
+                  onClick={() => abrirPerfilPublico(conversaAtiva.outro_usuario?.id)}
                 >
-                  {c.outro_usuario?.foto ? (
+                  {conversaAtiva.outro_usuario?.foto ? (
                     <img
-                      src={c.outro_usuario.foto}
-                      alt={c.outro_usuario?.nome}
+                      src={conversaAtiva.outro_usuario.foto}
+                      alt={conversaAtiva.outro_usuario?.nome}
                       style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
                     />
                   ) : (
-                    c.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"
+                    conversaAtiva.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"
                   )}
                 </div>
 
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <strong
-                      style={{ cursor: "pointer" }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        abrirPerfilPublico(c.outro_usuario?.id);
-                      }}
+                <div
+                  style={{ cursor: "pointer", minWidth: 0, flex: 1 }}
+                  onClick={() => abrirPerfilPublico(conversaAtiva.outro_usuario?.id)}
+                  title="Ver perfil"
+                >
+                  <strong style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {conversaAtiva.outro_usuario?.nome || "Usuário"}
+                  </strong>
+                  <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    Sobre: {conversaAtiva.material}
+                  </span>
+                </div>
+              </div>
+
+              <div className="messages">
+                {mensagens.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--text-light)" }}>
+                    Envie a primeira mensagem para combinar a coleta deste material.
+                  </div>
+                ) : (
+                  mensagens.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={msg.mine || msg.autor === "eu" ? "message mine" : "message"}
                     >
-                      {c.outro_usuario?.nome || "Usuário"}
-                    </strong>
-                    {c.nao_lidas > 0 && (
-                      <span
+                      <div>{msg.texto}</div>
+                      <div
                         style={{
-                          background: "var(--primary)",
-                          color: "white",
-                          borderRadius: "10px",
-                          padding: "1px 6px",
                           fontSize: "10px",
-                          fontWeight: "bold"
+                          opacity: 0.75,
+                          textAlign: "right",
+                          marginTop: "4px"
                         }}
                       >
-                        {c.nao_lidas}
-                      </span>
-                    )}
-                  </div>
-                  <span style={{ display: "block", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
-                    📦 {c.material}
-                  </span>
-                  <small style={{ color: "var(--text-light)", fontSize: "11px" }}>
-                    {c.ultima_mensagem}
-                  </small>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      <div className="chat-window">
-        {conversaAtiva ? (
-          <>
-            <div className="chat-header">
-              <div
-                className="chat-avatar"
-                style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-                title="Ver perfil"
-                onClick={() => abrirPerfilPublico(conversaAtiva.outro_usuario?.id)}
-              >
-                {conversaAtiva.outro_usuario?.foto ? (
-                  <img
-                    src={conversaAtiva.outro_usuario.foto}
-                    alt={conversaAtiva.outro_usuario?.nome}
-                    style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
-                  />
-                ) : (
-                  conversaAtiva.outro_usuario?.tipo === "empresa" ? "🏢" : "👤"
-                )}
-              </div>
-
-              <div
-                style={{ cursor: "pointer" }}
-                onClick={() => abrirPerfilPublico(conversaAtiva.outro_usuario?.id)}
-                title="Ver perfil"
-              >
-                <strong>{conversaAtiva.outro_usuario?.nome || "Usuário"}</strong>
-                <span>Sobre: {conversaAtiva.material}</span>
-              </div>
-            </div>
-
-            <div className="messages">
-              {mensagens.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--text-light)" }}>
-                  Envie a primeira mensagem para combinar a coleta deste material.
-                </div>
-              ) : (
-                mensagens.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={msg.mine || msg.autor === "eu" ? "message mine" : "message"}
-                  >
-                    <div>{msg.texto}</div>
-                    <div
-                      style={{
-                        fontSize: "10px",
-                        opacity: 0.75,
-                        textAlign: "right",
-                        marginTop: "4px"
-                      }}
-                    >
-                      {formatarHora(msg.criadoEm)}
+                        {formatarHora(msg.criadoEm)}
+                      </div>
                     </div>
-                  </div>
-                ))
-              )}
-              <div ref={messagesEndRef} />
-            </div>
+                  ))
+                )}
+                <div ref={messagesEndRef} />
+              </div>
 
-            <form className="chat-input" onSubmit={enviarMensagem}>
-              <input
-                value={textoMensagem}
-                onChange={(e) => setTextoMensagem(e.target.value)}
-                placeholder="Digite sua mensagem de combinação..."
-                disabled={enviando}
-              />
-              <button type="submit" disabled={enviando || !textoMensagem.trim()}>
-                ➤
-              </button>
-            </form>
-          </>
-        ) : (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              height: "100%",
-              color: "var(--text-light)"
-            }}
-          >
-            Selecione uma conversa para visualizar as mensagens.
-          </div>
-        )}
-      </div>
+              <form className="chat-input" onSubmit={enviarMensagem}>
+                <input
+                  value={textoMensagem}
+                  onChange={(e) => setTextoMensagem(e.target.value)}
+                  placeholder="Digite sua mensagem de combinação..."
+                  disabled={enviando}
+                />
+                <button type="submit" disabled={enviando || !textoMensagem.trim()}>
+                  ➤
+                </button>
+              </form>
+            </>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                height: "100%",
+                color: "var(--text-light)"
+              }}
+            >
+              Selecione uma conversa para visualizar as mensagens.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Modal de Perfil Público */}
       {perfilPublico && (
