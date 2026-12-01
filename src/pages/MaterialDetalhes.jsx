@@ -22,10 +22,10 @@ function MaterialDetalhes({
       usuarioLogado.nome === material.usuario);
 
   const fotoUrl = material.imagem ? getImageUrl(material.imagem) : null;
-  
+
   // Tratamento robusto para suportar imagens em Base64, URLs ou caminhos relativos
   const rawFoto = material.usuario_foto || material.avatar || material.usuario_imagem;
-  const fotoUsuarioUrl = rawFoto 
+  const fotoUsuarioUrl = rawFoto
     ? (rawFoto.startsWith("data:") || rawFoto.startsWith("http") ? rawFoto : getImageUrl(rawFoto))
     : null;
 
@@ -46,7 +46,7 @@ function MaterialDetalhes({
 
   return (
     <div className="page-container">
-      <button className="back-button" onClick={onVoltar}>
+      <button type="button" className="back-button" onClick={onVoltar}>
         ← Voltar para materiais
       </button>
 
@@ -200,6 +200,7 @@ function MaterialDetalhes({
           ) : (
             <div style={{ marginTop: "20px", display: "flex", gap: "10px" }}>
               <button
+                type="button"
                 className="primary-button"
                 style={{ flex: 1 }}
                 onClick={() => setMostrarModalInteresse(true)}
@@ -211,6 +212,7 @@ function MaterialDetalhes({
               </button>
 
               <button
+                type="button"
                 className="secondary-button"
                 style={{ flex: 1 }}
                 onClick={() => onAbrirChat(material)}
@@ -256,18 +258,48 @@ function MaterialDetalhes({
               style={{ marginBottom: "15px" }}
             />
 
-            <div style={{ display: "flex", gap: "10px" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                alignItems: "stretch",
+                marginTop: "8px"
+              }}
+            >
               <button
+                type="button"
                 className="secondary-button"
-                style={{ flex: 1 }}
+                style={{
+                  flex: "1 1 0",
+                  width: "100%",
+                  minWidth: 0,
+                  height: "44px",
+                  padding: "0 14px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  boxSizing: "border-box"
+                }}
                 onClick={() => setMostrarModalInteresse(false)}
                 disabled={enviando}
               >
                 Cancelar
               </button>
               <button
+                type="button"
                 className="primary-button"
-                style={{ flex: 1 }}
+                style={{
+                  flex: "1 1 0",
+                  width: "100%",
+                  minWidth: 0,
+                  height: "44px",
+                  padding: "0 14px",
+                  marginTop: 0,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  boxSizing: "border-box"
+                }}
                 onClick={confirmarInteresse}
                 disabled={enviando}
               >
