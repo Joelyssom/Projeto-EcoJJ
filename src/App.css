@@ -1044,3 +1044,24 @@
   }
 
 }
+
+/* Padroniza tamanho dos botões Cancelar e Confirmar no modal */
+.modal-actions,
+.interesse-actions,
+.modal-buttons {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.modal-actions button,
+.interesse-actions button,
+.modal-buttons button {
+  flex: 1;
+  min-height: 44px;
+  padding: 11px 16px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
