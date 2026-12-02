@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
 import api, { getImageUrl } from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { mensagemAmigavel } from "../utils/validacao";
 
 function Historico() {
+  const { notificar } = useNotificacao();
   const [itens, setItens] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
@@ -45,8 +48,11 @@ function Historico() {
     try {
       await api.post(`/historico/${id}/avaliar`, { avaliacao: nota });
       await carregarHistorico();
+      notificar.sucesso("Avaliação registrada com sucesso!");
     } catch (err) {
-      alert(err.message || "Erro ao registrar avaliação.");
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível registrar a avaliação.")
+      );
     }
   }
 

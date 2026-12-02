@@ -13,11 +13,16 @@ import Perfil from "./pages/Perfil";
 import RecuperarSenha from "./pages/recuperasenha";
 
 import api from "./services/api";
+import { useNotificacao } from "./context/notificacaoContext";
+import { mensagemAmigavel } from "./utils/validacao";
 import "./App.css";
 
 const Publicar = PublicarModule.default || PublicarModule.Publicar;
+const DETALHES_STORAGE_KEY = "ecojj_detalhes_material_id";
 
 function App() {
+  const { notificar } = useNotificacao();
+
   const [usuario, setUsuario] = useState(() => {
     try {
       const token = localStorage.getItem("ecojj_token");
@@ -74,11 +79,21 @@ function App() {
     }
   }, [usuario]);
 
+  function navegarPara(novaTela) {
+    if (novaTela !== "detalhes") {
+      sessionStorage.removeItem(DETALHES_STORAGE_KEY);
+    }
+    setTela(novaTela);
+  }
+
   function fazerLogout() {
     localStorage.removeItem("ecojj_token");
     localStorage.removeItem("ecojj_usuario");
+    sessionStorage.removeItem(DETALHES_STORAGE_KEY);
 
     setUsuario(null);
+    setMaterialSelecionado(null);
+    setChatMaterial(null);
     setTotalNaoLidas(0);
     setTela("login");
   }
@@ -105,14 +120,25 @@ function App() {
         });
     }
 
-    setCarregandoMateriais(true);
-
     api
       .get("/materiais")
       .then((data) => {
         if (isMounted) {
           setListaMateriais(data);
           setCarregandoMateriais(false);
+
+          const materialAbertoId = sessionStorage.getItem(DETALHES_STORAGE_KEY);
+          if (token && materialAbertoId && Array.isArray(data)) {
+            const encontrado = data.find(
+              (item) => String(item.id) === String(materialAbertoId)
+            );
+            if (encontrado) {
+              setMaterialSelecionado(encontrado);
+              setTela("detalhes");
+            } else {
+              sessionStorage.removeItem(DETALHES_STORAGE_KEY);
+            }
+          }
         }
       })
       .catch((err) => {
@@ -131,9 +157,12 @@ function App() {
   // Verifica novas mensagens ao entrar e a cada 8 segundos
   useEffect(() => {
     if (!usuario) return;
-    verificarMensagensNaoLidas();
+    const inicio = setTimeout(verificarMensagensNaoLidas, 0);
     const intervalo = setInterval(verificarMensagensNaoLidas, 8000);
-    return () => clearInterval(intervalo);
+    return () => {
+      clearTimeout(inicio);
+      clearInterval(intervalo);
+    };
   }, [usuario, verificarMensagensNaoLidas]);
 
   useEffect(() => {
@@ -150,27 +179,34 @@ function App() {
 
   function fazerLogin(dados) {
     setUsuario(dados);
-    setTela("dashboard");
+    navegarPara("dashboard");
     carregarMateriais();
   }
 
   function abrirMaterial(material) {
     setMaterialSelecionado(material);
+    if (material?.id) {
+      sessionStorage.setItem(DETALHES_STORAGE_KEY, String(material.id));
+    }
     setTela("detalhes");
   }
 
   function handleMaterialPublicado() {
     carregarMateriais();
-    setTela("dashboard");
+    navegarPara("dashboard");
+    notificar.sucesso("Material publicado com sucesso!");
   }
 
   async function excluirMaterial(id) {
     try {
       await api.delete(`/materiais/${id}`);
       await carregarMateriais();
-      setTela("dashboard");
+      navegarPara("dashboard");
+      notificar.sucesso("Publicação excluída com sucesso!");
     } catch (err) {
-      alert(err.message || "Não foi possível excluir o anúncio.");
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível excluir a publicação.")
+      );
     }
   }
 
@@ -181,14 +217,12 @@ function App() {
         proposta_coleta: proposta,
       });
 
-      alert(
-        "Interesse enviado com sucesso! A proposta foi registrada no banco de dados."
-      );
-
-      setChatMaterial(material);
-      setTela("interesses");
+      notificar.sucesso("Interesse enviado com sucesso!");
     } catch (err) {
-      alert(err.message || "Erro ao manifestar interesse.");
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível enviar o interesse.")
+      );
+      throw err;
     }
   }
 
@@ -238,7 +272,7 @@ function App() {
         <div className="header-content">
           <button
             className="logo"
-            onClick={() => setTela("dashboard")}
+            onClick={() => navegarPara("dashboard")}
           >
             <span>♻️</span> EcoJJ
           </button>
@@ -246,7 +280,7 @@ function App() {
           <nav className="main-nav">
             <button
               onClick={() => {
-                setTela("dashboard");
+                navegarPara("dashboard");
                 carregarMateriais();
               }}
               style={{
@@ -257,7 +291,7 @@ function App() {
             </button>
 
             <button
-              onClick={() => setTela("publicar")}
+              onClick={() => navegarPara("publicar")}
               style={{
                 fontWeight: tela === "publicar" ? "bold" : "normal",
               }}
@@ -266,7 +300,7 @@ function App() {
             </button>
 
             <button
-              onClick={() => setTela("interesses")}
+              onClick={() => navegarPara("interesses")}
               style={{
                 fontWeight: tela === "interesses" ? "bold" : "normal",
               }}
@@ -277,7 +311,7 @@ function App() {
             <button
               onClick={() => {
                 setChatMaterial(null);
-                setTela("chat");
+                navegarPara("chat");
                 // Atualiza a contagem logo após abrir o chat
                 setTimeout(verificarMensagensNaoLidas, 1500);
               }}
@@ -312,7 +346,7 @@ function App() {
             </button>
 
             <button
-              onClick={() => setTela("historico")}
+              onClick={() => navegarPara("historico")}
               style={{
                 fontWeight: tela === "historico" ? "bold" : "normal",
               }}
@@ -321,7 +355,7 @@ function App() {
             </button>
 
             <button
-              onClick={() => setTela("perfil")}
+              onClick={() => navegarPara("perfil")}
               style={{
                 fontWeight: tela === "perfil" ? "bold" : "normal",
               }}
@@ -349,7 +383,7 @@ function App() {
             materiais={listaMateriais}
             carregando={carregandoMateriais}
             onMaterialClick={abrirMaterial}
-            onPublicar={() => setTela("publicar")}
+            onPublicar={() => navegarPara("publicar")}
           />
         )}
 
@@ -359,13 +393,14 @@ function App() {
 
         {tela === "detalhes" && (
           <MaterialDetalhes
+            key={materialSelecionado?.id}
             material={materialSelecionado}
             usuarioLogado={usuario}
-            onVoltar={() => setTela("dashboard")}
+            onVoltar={() => navegarPara("dashboard")}
             onInteresse={demonstrarInteresse}
             onAbrirChat={(material) => {
               setChatMaterial(material);
-              setTela("chat");
+              navegarPara("chat");
             }}
             onExcluir={excluirMaterial}
           />
@@ -375,7 +410,7 @@ function App() {
           <Interesses
             onAbrirChat={(material) => {
               setChatMaterial(material);
-              setTela("chat");
+              navegarPara("chat");
             }}
           />
         )}

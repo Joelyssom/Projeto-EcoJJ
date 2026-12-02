@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import api from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { mensagemAmigavel } from "../utils/validacao";
 
 function formatarHora(dataValor) {
   if (!dataValor) return "";
@@ -29,6 +31,7 @@ function formatarHora(dataValor) {
 }
 
 function Chat({ material }) {
+  const { notificar } = useNotificacao();
   const [conversas, setConversas] = useState([]);
   const [conversaAtiva, setConversaAtiva] = useState(null);
   const [mensagens, setMensagens] = useState([]);
@@ -165,7 +168,9 @@ function Chat({ material }) {
       setMensagens((prev) => [...prev, novaMsg]);
       api.get("/chat/conversas").then(setConversas).catch(() => {});
     } catch (error) {
-      alert(error.message || "Não foi possível enviar a mensagem.");
+      notificar.erro(
+        mensagemAmigavel(error, "Não foi possível enviar a mensagem.")
+      );
       setTextoMensagem(textoParaEnviar);
     } finally {
       setEnviando(false);
@@ -178,7 +183,7 @@ function Chat({ material }) {
       const data = await api.get(`/usuarios/${usuarioId}/publico`);
       setPerfilPublico(data);
     } catch {
-      alert("Não foi possível carregar os dados do perfil.");
+      notificar.erro("Não foi possível carregar os dados do perfil.");
     }
   }
 

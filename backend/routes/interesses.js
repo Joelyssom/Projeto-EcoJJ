@@ -237,6 +237,44 @@ router.get("/enviados", autenticarToken, async (req, res) => {
   }
 });
 
+// 3.5 Verificar se o usuário autenticado já demonstrou interesse ativo no material
+router.get("/verificar/:materialId", autenticarToken, async (req, res) => {
+  try {
+    const materialId = Number(req.params.materialId);
+    const usuarioId = Number(req.usuario.id);
+
+    if (!Number.isInteger(materialId) || materialId <= 0) {
+      return res.status(400).json({
+        erro: "ID do material inválido."
+      });
+    }
+
+    const [registros] = await pool.execute(
+      `SELECT id, material_id, status, proposta_coleta, criadoEm
+       FROM interesses
+       WHERE material_id = ?
+         AND interessado_id = ?
+         AND status IN ('aguardando', 'aceito')
+       ORDER BY id DESC
+       LIMIT 1`,
+      [materialId, usuarioId]
+    );
+
+    const interesse = registros[0] || null;
+
+    return res.json({
+      jaDemonstrouInteresse: Boolean(interesse),
+      interesse
+    });
+  } catch (error) {
+    console.error("Erro ao verificar interesse no material:", error);
+
+    return res.status(500).json({
+      erro: "Erro ao verificar interesse."
+    });
+  }
+});
+
 // 4. Aceitar, recusar, cancelar ou concluir interesse
 router.patch("/:id/status", autenticarToken, async (req, res) => {
   const interesseId = Number(req.params.id);

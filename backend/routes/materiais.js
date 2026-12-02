@@ -31,6 +31,23 @@ function enviarBufferParaCloudinary(buffer, pasta = "ecojj/materiais") {
   });
 }
 
+let uploadBufferHandler = enviarBufferParaCloudinary;
+
+function setUploadHandler(fn) {
+  uploadBufferHandler = fn || enviarBufferParaCloudinary;
+}
+
+const CATEGORIAS_VALIDAS = [
+  "Papel",
+  "Plástico",
+  "Vidro",
+  "Metal",
+  "Eletrônicos",
+  "Outros",
+];
+
+const ESTADOS_VALIDOS = ["Bom", "Regular", "Usado"];
+
 async function formatarMaterial(item) {
   const [imagens] = await pool.execute(
     `SELECT id, caminho, principal
@@ -180,38 +197,97 @@ router.post("/", autenticarToken, receberImagens, async (req, res) => {
       longitude,
     } = req.body;
 
-    const tituloFinal = (titulo || material || "").trim();
-    const categoriaFinal = (categoria || "").trim();
-    const quantidadeFinal = (quantidade || "").trim();
-    const estadoFinal = (estado || "Bom").trim();
-    const localizacaoFinal = (localizacao || "João Pessoa - PB").trim();
-    const coletaFinal = (forma_coleta || coleta || "A combinar").trim();
-    const descricaoFinal = (descricao || "").trim();
+    const arquivos = Array.isArray(req.files)
+      ? req.files.filter((file) => file && file.buffer && file.buffer.length > 0)
+      : [];
 
-    if (!tituloFinal || !categoriaFinal || !quantidadeFinal) {
+    if (arquivos.length === 0) {
       return res.status(400).json({
-        erro: "Título/material, categoria e quantidade são obrigatórios.",
+        erro: "A fotografia do material é obrigatória.",
       });
     }
 
-    const latFinal =
-      latitude !== undefined && latitude !== "" ? Number(latitude) : null;
-    const lngFinal =
-      longitude !== undefined && longitude !== "" ? Number(longitude) : null;
+    const tituloBruto = titulo !== undefined ? titulo : material;
+    const tituloFinal = typeof tituloBruto === "string" ? tituloBruto.trim() : "";
+    if (!tituloFinal) {
+      return res.status(400).json({
+        erro: "O nome do material é obrigatório.",
+      });
+    }
+
+    const categoriaFinal = typeof categoria === "string" ? categoria.trim() : "";
+    if (!categoriaFinal || !CATEGORIAS_VALIDAS.includes(categoriaFinal)) {
+      return res.status(400).json({
+        erro: "Selecione uma categoria válida para o material.",
+      });
+    }
+
+    const quantidadeFinal =
+      typeof quantidade === "string"
+        ? quantidade.trim()
+        : quantidade !== undefined && quantidade !== null
+        ? String(quantidade).trim()
+        : "";
+    if (!quantidadeFinal) {
+      return res.status(400).json({
+        erro: "A quantidade aproximada é obrigatória.",
+      });
+    }
+
+    const estadoFinal = typeof estado === "string" ? estado.trim() : "";
+    if (!estadoFinal || !ESTADOS_VALIDOS.includes(estadoFinal)) {
+      return res.status(400).json({
+        erro: "O estado de conservação é obrigatório.",
+      });
+    }
+
+    const coletaBruta = forma_coleta !== undefined ? forma_coleta : coleta;
+    const coletaFinal = typeof coletaBruta === "string" ? coletaBruta.trim() : "";
+    if (!coletaFinal) {
+      return res.status(400).json({
+        erro: "A forma de coleta ou entrega é obrigatória.",
+      });
+    }
+
+    const temLatitude =
+      latitude !== undefined && latitude !== null && String(latitude).trim() !== "";
+    const temLongitude =
+      longitude !== undefined && longitude !== null && String(longitude).trim() !== "";
+
+    if (!temLatitude || !temLongitude) {
+      return res.status(400).json({
+        erro: "Selecione uma localização válida no mapa.",
+      });
+    }
+
+    const latFinal = Number(latitude);
+    const lngFinal = Number(longitude);
 
     if (
-      (latFinal !== null && !Number.isFinite(latFinal)) ||
-      (lngFinal !== null && !Number.isFinite(lngFinal))
+      !Number.isFinite(latFinal) ||
+      !Number.isFinite(lngFinal) ||
+      latFinal < -90 ||
+      latFinal > 90 ||
+      lngFinal < -180 ||
+      lngFinal > 180 ||
+      (latFinal === 0 && lngFinal === 0)
     ) {
       return res.status(400).json({ erro: "Latitude ou longitude inválida." });
     }
 
-    const arquivos = req.files || [];
+    const localizacaoFinal = typeof localizacao === "string" ? localizacao.trim() : "";
+    if (!localizacaoFinal) {
+      return res.status(400).json({
+        erro: "O endereço da localização selecionada é obrigatório.",
+      });
+    }
+
+    const descricaoFinal = typeof descricao === "string" ? descricao.trim() : "";
+
     const urlsEnviadas = [];
 
     for (const file of arquivos) {
-      if (!file.buffer) continue;
-      const uploadResult = await enviarBufferParaCloudinary(file.buffer);
+      const uploadResult = await uploadBufferHandler(file.buffer);
       urlsEnviadas.push(uploadResult.secure_url);
     }
 
@@ -418,5 +494,7 @@ router.delete("/:id", autenticarToken, async (req, res) => {
     return res.status(500).json({ erro: "Erro ao excluir material." });
   }
 });
+
+router.setUploadHandler = setUploadHandler;
 
 module.exports = router;

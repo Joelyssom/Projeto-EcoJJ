@@ -1,7 +1,11 @@
 import { useState } from "react";
 import api from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { EMAIL_REGEX, mensagemAmigavel } from "../utils/validacao";
 
 function Cadastro({ onCadastro, onVoltar }) {
+  const { notificar } = useNotificacao();
+
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -12,32 +16,90 @@ function Cadastro({ onCadastro, onVoltar }) {
 
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
+  const [errosCampos, setErrosCampos] = useState({});
+
+  function limparErroCampo(campo) {
+    setErrosCampos((prev) => {
+      if (!prev[campo]) return prev;
+      const copia = { ...prev };
+      delete copia[campo];
+      return copia;
+    });
+  }
+
+  function validarFormulario() {
+    const novosErros = {};
+
+    if (!nome.trim()) {
+      novosErros.nome =
+        tipo === "empresa"
+          ? "Informe o nome do responsável."
+          : "Informe seu nome completo.";
+    }
+
+    const emailLimpo = email.trim();
+    if (!emailLimpo) {
+      novosErros.email = "Informe seu e-mail.";
+    } else if (!EMAIL_REGEX.test(emailLimpo)) {
+      novosErros.email = "Informe um e-mail válido.";
+    }
+
+    if (!senha) {
+      novosErros.senha = "Informe uma senha.";
+    } else if (senha.length < 8) {
+      novosErros.senha = "A senha deve ter pelo menos 8 caracteres.";
+    }
+
+    if (tipo === "empresa") {
+      if (!razaoSocial.trim()) {
+        novosErros.razaoSocial = "Informe a razão social ou nome do negócio.";
+      }
+      if (!cnpj.trim()) {
+        novosErros.cnpj = "Informe o CNPJ.";
+      }
+      if (!categoria.trim()) {
+        novosErros.categoria = "Selecione a categoria de atuação.";
+      }
+    }
+
+    return novosErros;
+  }
 
   async function cadastrar(e) {
     e.preventDefault();
     setErro("");
+
+    const novosErros = validarFormulario();
+    if (Object.keys(novosErros).length > 0) {
+      setErrosCampos(novosErros);
+      return;
+    }
+
+    setErrosCampos({});
     setCarregando(true);
 
     const dados = {
-      nome,
-      email,
+      nome: nome.trim(),
+      email: email.trim(),
       senha,
       tipo
     };
 
     if (tipo === "empresa") {
-      dados.razaoSocial = razaoSocial;
-      dados.cnpj = cnpj;
+      dados.razaoSocial = razaoSocial.trim();
+      dados.cnpj = cnpj.trim();
       dados.categoria = categoria;
     }
 
     try {
       await api.post("/auth/register", dados);
 
-      alert("Conta criada com sucesso! Faça login para continuar.");
+      notificar.sucesso("Cadastro realizado com sucesso!");
       onCadastro();
     } catch (err) {
-      setErro(err.message || "Não foi possível realizar o cadastro.");
+      const msg = mensagemAmigavel(err, "Não foi possível realizar o cadastro.");
+      setErro(msg);
+      notificar.erro(msg);
     } finally {
       setCarregando(false);
     }
@@ -70,13 +132,18 @@ function Cadastro({ onCadastro, onVoltar }) {
           </div>
         )}
 
-        <form onSubmit={cadastrar}>
+        <form onSubmit={cadastrar} noValidate>
           <label>Tipo de conta</label>
           <div className="account-type">
             <button
               type="button"
               className={tipo === "comum" ? "selected" : ""}
-              onClick={() => setTipo("comum")}
+              onClick={() => {
+                setTipo("comum");
+                limparErroCampo("razaoSocial");
+                limparErroCampo("cnpj");
+                limparErroCampo("categoria");
+              }}
             >
               👤 Pessoa Física / Autônomo
             </button>
@@ -98,9 +165,16 @@ function Cadastro({ onCadastro, onVoltar }) {
             type="text"
             placeholder={tipo === "empresa" ? "Ex.: João Silva" : "Seu nome"}
             value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            required
+            className={errosCampos.nome ? "field-error" : ""}
+            aria-invalid={Boolean(errosCampos.nome)}
+            onChange={(e) => {
+              setNome(e.target.value);
+              limparErroCampo("nome");
+            }}
           />
+          {errosCampos.nome && (
+            <span className="field-error-text">{errosCampos.nome}</span>
+          )}
 
           <label htmlFor="cad-email">E-mail</label>
           <input
@@ -108,19 +182,33 @@ function Cadastro({ onCadastro, onVoltar }) {
             type="email"
             placeholder="seu@email.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
+            className={errosCampos.email ? "field-error" : ""}
+            aria-invalid={Boolean(errosCampos.email)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              limparErroCampo("email");
+            }}
           />
+          {errosCampos.email && (
+            <span className="field-error-text">{errosCampos.email}</span>
+          )}
 
           <label htmlFor="cad-senha">Senha</label>
           <input
             id="cad-senha"
             type="password"
-            placeholder="•••••••• (mínimo 6 caracteres)"
+            placeholder="•••••••• (mínimo 8 caracteres)"
             value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            required
+            className={errosCampos.senha ? "field-error" : ""}
+            aria-invalid={Boolean(errosCampos.senha)}
+            onChange={(e) => {
+              setSenha(e.target.value);
+              limparErroCampo("senha");
+            }}
           />
+          {errosCampos.senha && (
+            <span className="field-error-text">{errosCampos.senha}</span>
+          )}
 
           {tipo === "empresa" && (
             <>
@@ -130,9 +218,16 @@ function Cadastro({ onCadastro, onVoltar }) {
                 type="text"
                 placeholder="Ex.: EcoRecicla Cooperativa ou JP Sucatas LTDA"
                 value={razaoSocial}
-                onChange={(e) => setRazaoSocial(e.target.value)}
-                required
+                className={errosCampos.razaoSocial ? "field-error" : ""}
+                aria-invalid={Boolean(errosCampos.razaoSocial)}
+                onChange={(e) => {
+                  setRazaoSocial(e.target.value);
+                  limparErroCampo("razaoSocial");
+                }}
               />
+              {errosCampos.razaoSocial && (
+                <span className="field-error-text">{errosCampos.razaoSocial}</span>
+              )}
 
               <label htmlFor="cad-cnpj">CNPJ</label>
               <input
@@ -140,15 +235,27 @@ function Cadastro({ onCadastro, onVoltar }) {
                 type="text"
                 placeholder="00.000.000/0001-00"
                 value={cnpj}
-                onChange={(e) => setCnpj(e.target.value)}
-                required
+                className={errosCampos.cnpj ? "field-error" : ""}
+                aria-invalid={Boolean(errosCampos.cnpj)}
+                onChange={(e) => {
+                  setCnpj(e.target.value);
+                  limparErroCampo("cnpj");
+                }}
               />
+              {errosCampos.cnpj && (
+                <span className="field-error-text">{errosCampos.cnpj}</span>
+              )}
 
               <label htmlFor="cad-categoria">Categoria de Atuação</label>
               <select
                 id="cad-categoria"
                 value={categoria}
-                onChange={(e) => setCategoria(e.target.value)}
+                className={errosCampos.categoria ? "field-error" : ""}
+                aria-invalid={Boolean(errosCampos.categoria)}
+                onChange={(e) => {
+                  setCategoria(e.target.value);
+                  limparErroCampo("categoria");
+                }}
                 style={{
                   width: "100%",
                   border: "1px solid var(--border)",
@@ -164,6 +271,9 @@ function Cadastro({ onCadastro, onVoltar }) {
                 <option value="ONG / Cooperativa">ONG / Cooperativa</option>
                 <option value="Pequeno Negócio">Pequeno Negócio / Sucata</option>
               </select>
+              {errosCampos.categoria && (
+                <span className="field-error-text">{errosCampos.categoria}</span>
+              )}
             </>
           )}
 

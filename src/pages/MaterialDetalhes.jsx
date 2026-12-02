@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { getImageUrl } from "../services/api";
+import { useState, useEffect } from "react";
+import api, { getImageUrl } from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
 
 function MaterialDetalhes({
   material,
@@ -9,17 +10,48 @@ function MaterialDetalhes({
   onAbrirChat,
   onExcluir
 }) {
+  const { confirmar } = useNotificacao();
   const [propostaColeta, setPropostaColeta] = useState("");
   const [mostrarModalInteresse, setMostrarModalInteresse] = useState(false);
   const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState("");
+  const [interesseEnviado, setInteresseEnviado] = useState(false);
+  const [verificandoInteresse, setVerificandoInteresse] = useState(true);
+
+  const isDono = Boolean(
+    material &&
+      usuarioLogado &&
+      (usuarioLogado.id === material.usuario_id ||
+        usuarioLogado.nome === material.usuario)
+  );
+
+  useEffect(() => {
+    if (!material?.id || !usuarioLogado?.id || isDono) {
+      return;
+    }
+
+    let ativo = true;
+
+    api
+      .get(`/interesses/verificar/${material.id}`)
+      .then((res) => {
+        if (ativo) {
+          setInteresseEnviado(Boolean(res?.jaDemonstrouInteresse));
+          setVerificandoInteresse(false);
+        }
+      })
+      .catch(() => {
+        if (ativo) {
+          setInteresseEnviado(false);
+          setVerificandoInteresse(false);
+        }
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [material?.id, usuarioLogado?.id, isDono]);
 
   if (!material) return null;
-
-  const isDono =
-    usuarioLogado &&
-    (usuarioLogado.id === material.usuario_id ||
-      usuarioLogado.nome === material.usuario);
 
   const fotoUrl = material.imagem ? getImageUrl(material.imagem) : null;
 
@@ -29,16 +61,20 @@ function MaterialDetalhes({
     ? (rawFoto.startsWith("data:") || rawFoto.startsWith("http") ? rawFoto : getImageUrl(rawFoto))
     : null;
 
+  const botaoInteresseDesabilitado =
+    interesseEnviado || verificandoInteresse || material.status !== "disponivel";
+
   async function confirmarInteresse() {
-    setErro("");
+    if (enviando || interesseEnviado) return;
     setEnviando(true);
     try {
       if (onInteresse) {
         await onInteresse(material, propostaColeta);
       }
+      setInteresseEnviado(true);
       setMostrarModalInteresse(false);
-    } catch (err) {
-      setErro(err.message || "Erro ao demonstrar interesse.");
+    } catch {
+      // Erro notificado pelo sistema de notificações; mantém botão habilitado para nova tentativa
     } finally {
       setEnviando(false);
     }
@@ -49,21 +85,6 @@ function MaterialDetalhes({
       <button type="button" className="back-button" onClick={onVoltar}>
         ← Voltar para materiais
       </button>
-
-      {erro && (
-        <div
-          style={{
-            background: "#ffebee",
-            color: "var(--danger)",
-            padding: "12px",
-            borderRadius: "8px",
-            marginBottom: "15px",
-            fontWeight: "bold"
-          }}
-        >
-          ⚠️ {erro}
-        </div>
-      )}
 
       <div className="detail-layout">
         <div className="detail-image" style={{ background: "#f8f9fa", overflow: "hidden" }}>
@@ -188,8 +209,16 @@ function MaterialDetalhes({
                 type="button"
                 className="danger-small"
                 style={{ padding: "12px 20px", fontSize: "14px" }}
-                onClick={() => {
-                  if (window.confirm("Deseja realmente excluir este anúncio?")) {
+                onClick={async () => {
+                  const confirmado = await confirmar({
+                    titulo: "Excluir publicação",
+                    mensagem:
+                      "Deseja realmente excluir este anúncio? Esta ação não pode ser desfeita.",
+                    textoConfirmar: "Excluir",
+                    textoCancelar: "Cancelar",
+                    perigoso: true,
+                  });
+                  if (confirmado) {
                     onExcluir(material.id);
                   }
                 }}
@@ -201,12 +230,18 @@ function MaterialDetalhes({
             <div style={{ marginTop: "20px", display: "flex", gap: "10px" }}>
               <button
                 type="button"
-                className="primary-button"
+                className={interesseEnviado ? "interest-sent-button" : "primary-button"}
                 style={{ flex: 1 }}
-                onClick={() => setMostrarModalInteresse(true)}
-                disabled={material.status !== "disponivel"}
+                onClick={() => {
+                  if (!botaoInteresseDesabilitado) {
+                    setMostrarModalInteresse(true);
+                  }
+                }}
+                disabled={botaoInteresseDesabilitado}
               >
-                {material.status === "disponivel"
+                {interesseEnviado
+                  ? "✓ Interesse já enviado"
+                  : material.status === "disponivel"
                   ? "🤝 Tenho interesse"
                   : "Anúncio indisponível"}
               </button>

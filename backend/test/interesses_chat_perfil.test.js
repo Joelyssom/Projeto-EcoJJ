@@ -13,6 +13,26 @@ process.env.JWT_SECRET = "ecojj-test-secret-icp";
 
 const app = require("../server");
 const db = require("../database");
+const materiaisRoutes = require("../routes/materiais");
+
+materiaisRoutes.setUploadHandler(async () => ({
+  secure_url: "https://res.cloudinary.com/ecojj-test/image/upload/v1/vidro-teste.jpg",
+}));
+
+const validJpegBuffer = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01,
+  0x01, 0x00, 0x48, 0x00, 0x48, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08,
+  0x06, 0x06, 0x07, 0x06, 0x05, 0x08, 0x07, 0x07, 0x07, 0x09, 0x09, 0x08, 0x0a,
+  0x0c, 0x14, 0x0d, 0x0c, 0x0b, 0x0b, 0x0c, 0x19, 0x12, 0x13, 0x0f, 0x14, 0x1d,
+  0x1a, 0x1f, 0x1e, 0x1d, 0x1a, 0x1c, 0x1c, 0x20, 0x24, 0x2e, 0x27, 0x20, 0x22,
+  0x2c, 0x23, 0x1c, 0x1c, 0x28, 0x37, 0x29, 0x2c, 0x30, 0x31, 0x34, 0x34, 0x34,
+  0x1f, 0x27, 0x39, 0x3d, 0x38, 0x32, 0x3c, 0x2e, 0x33, 0x34, 0x32, 0xff, 0xc0,
+  0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xff, 0xc4,
+  0x00, 0x1f, 0x00, 0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00,
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+  0x07, 0x08, 0x09, 0x0a, 0x0b, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00,
+  0x3f, 0x00, 0xbf, 0x00, 0xff, 0xd9,
+]);
 
 let server;
 let baseUrl;
@@ -105,19 +125,23 @@ before(async () => {
   })).json()).token;
 
   // Cria um material pelo doador
+  const matForm = new FormData();
+  matForm.append("titulo", "Sucata de Vidro Limpo");
+  matForm.append("categoria", "Vidro");
+  matForm.append("quantidade", "30 kg");
+  matForm.append("estado", "Bom");
+  matForm.append("forma_coleta", "Posso entregar");
+  matForm.append("localizacao", "Manaíra, João Pessoa - PB");
+  matForm.append("latitude", "-7.101");
+  matForm.append("longitude", "-34.835");
+  matForm.append("imagens", new Blob([validJpegBuffer], { type: "image/jpeg" }), "vidro.jpg");
+
   const matRes = await fetch(`${baseUrl}/api/materiais`, {
     method: "POST",
     headers: {
-      "Content-Type": "application/json",
       Authorization: `Bearer ${tokenDoador}`
     },
-    body: JSON.stringify({
-      titulo: "Sucata de Vidro Limpo",
-      categoria: "Vidro",
-      quantidade: "30 kg",
-      estado: "Bom",
-      localizacao: "Manaíra, João Pessoa - PB"
-    })
+    body: matForm
   });
   idMaterial = (await matRes.json()).material.id;
 });
@@ -149,6 +173,16 @@ describe("Interesses e Negociações", () => {
     assert.equal(data.erro, "Você não pode manifestar interesse no seu próprio material.");
   });
 
+  test("Receptor ainda não demonstrou interesse inicialmente", async () => {
+    const res = await fetch(`${baseUrl}/api/interesses/verificar/${idMaterial}`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.jaDemonstrouInteresse, false);
+    assert.equal(data.interesse, null);
+  });
+
   test("Receptor consegue manifestar interesse com sucesso", async () => {
     const res = await fetch(`${baseUrl}/api/interesses`, {
       method: "POST",
@@ -171,7 +205,27 @@ describe("Interesses e Negociações", () => {
     assert.equal(data.interesse.status, "aguardando");
   });
 
-  test("Impede interesse duplicado em andamento pelo mesmo usuário", async () => {
+  test("Verificação confirma interesse já enviado para o usuário e falso para outro usuário", async () => {
+    const resReceptor = await fetch(`${baseUrl}/api/interesses/verificar/${idMaterial}`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    assert.equal(resReceptor.status, 200);
+    const dataReceptor = await resReceptor.json();
+    assert.equal(dataReceptor.jaDemonstrouInteresse, true);
+    assert.equal(dataReceptor.interesse.id, idInteresse);
+
+    const resTerceiro = await fetch(`${baseUrl}/api/interesses/verificar/${idMaterial}`, {
+      headers: { Authorization: `Bearer ${tokenTerceiro}` }
+    });
+    assert.equal(resTerceiro.status, 200);
+    const dataTerceiro = await resTerceiro.json();
+    assert.equal(dataTerceiro.jaDemonstrouInteresse, false);
+
+    const resSemAuth = await fetch(`${baseUrl}/api/interesses/verificar/${idMaterial}`);
+    assert.equal(resSemAuth.status, 401);
+  });
+
+  test("Impede interesse duplicado em andamento pelo mesmo usuário e não cria registro duplicado", async () => {
     const res = await fetch(`${baseUrl}/api/interesses`, {
       method: "POST",
       headers: {
@@ -185,6 +239,13 @@ describe("Interesses e Negociações", () => {
     });
 
     assert.equal(res.status, 409);
+
+    const resEnviados = await fetch(`${baseUrl}/api/interesses/enviados`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    const enviados = await resEnviados.json();
+    const registrosMesmoMaterial = enviados.filter((i) => i.material_id === idMaterial);
+    assert.equal(registrosMesmoMaterial.length, 1);
   });
 
   test("Doador lista interesse recebido e Receptor lista enviado", async () => {

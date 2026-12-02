@@ -1,8 +1,12 @@
 
 import { useState } from "react";
 import api from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { EMAIL_REGEX } from "../utils/validacao";
 
 function RecuperarSenha({ emailInicial = "", onVoltar }) {
+  const { notificar } = useNotificacao();
+
   const [etapa, setEtapa] = useState(1);
   const [email, setEmail] = useState(emailInicial);
   const [codigo, setCodigo] = useState("");
@@ -11,8 +15,16 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
   const [carregando, setCarregando] = useState(false);
   const [mensagem, setMensagem] = useState("");
   const [erro, setErro] = useState("");
+  const [errosCampos, setErrosCampos] = useState({});
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  function limparErroCampo(campo) {
+    setErrosCampos((prev) => {
+      if (!prev[campo]) return prev;
+      const copia = { ...prev };
+      delete copia[campo];
+      return copia;
+    });
+  }
 
   function obterDados(resposta) {
     return resposta?.data ?? resposta;
@@ -35,11 +47,16 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
 
     const emailLimpo = email.trim().toLowerCase();
 
-    if (!emailLimpo || !emailRegex.test(emailLimpo)) {
-      setErro("Informe um e-mail válido.");
+    if (!emailLimpo) {
+      setErrosCampos({ email: "Informe seu e-mail." });
+      return;
+    }
+    if (!EMAIL_REGEX.test(emailLimpo)) {
+      setErrosCampos({ email: "Informe um e-mail válido." });
       return;
     }
 
+    setErrosCampos({});
     setCarregando(true);
 
     try {
@@ -77,10 +94,11 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
     const codigoLimpo = codigo.trim();
 
     if (!/^\d{6}$/.test(codigoLimpo)) {
-      setErro("O código de recuperação deve ter 6 dígitos numéricos.");
+      setErrosCampos({ codigo: "O código de recuperação deve ter 6 dígitos numéricos." });
       return;
     }
 
+    setErrosCampos({});
     setCarregando(true);
 
     try {
@@ -116,16 +134,22 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
     setErro("");
     setMensagem("");
 
+    const novosErros = {};
     if (!novaSenha || novaSenha.length < 8) {
-      setErro("A nova senha precisa ter pelo menos 8 caracteres.");
+      novosErros.novaSenha = "A nova senha precisa ter pelo menos 8 caracteres.";
+    }
+    if (!confirmarSenha) {
+      novosErros.confirmarSenha = "Confirme a nova senha.";
+    } else if (novaSenha !== confirmarSenha) {
+      novosErros.confirmarSenha = "As senhas não coincidem.";
+    }
+
+    if (Object.keys(novosErros).length > 0) {
+      setErrosCampos(novosErros);
       return;
     }
 
-    if (novaSenha !== confirmarSenha) {
-      setErro("As senhas não coincidem.");
-      return;
-    }
-
+    setErrosCampos({});
     setCarregando(true);
 
     try {
@@ -143,6 +167,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
           dados?.message ||
           "Senha alterada com sucesso! Faça login com sua nova senha."
       );
+      notificar.sucesso("Senha alterada com sucesso!");
 
       setEtapa(4);
     } catch (err) {
@@ -211,7 +236,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
         )}
 
         {etapa === 1 && (
-          <form onSubmit={enviarCodigo}>
+          <form onSubmit={enviarCodigo} noValidate>
             <label htmlFor="recuperar-email">
               E-mail cadastrado
             </label>
@@ -220,10 +245,17 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
               id="recuperar-email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              className={errosCampos.email ? "field-error" : ""}
+              aria-invalid={Boolean(errosCampos.email)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                limparErroCampo("email");
+              }}
               placeholder="seu@email.com"
-              required
             />
+            {errosCampos.email && (
+              <span className="field-error-text">{errosCampos.email}</span>
+            )}
 
             <button
               type="submit"
@@ -237,7 +269,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
         )}
 
         {etapa === 2 && (
-          <form onSubmit={verificarCodigo}>
+          <form onSubmit={verificarCodigo} noValidate>
             <label htmlFor="recuperar-codigo">
               Código de recuperação (6 dígitos)
             </label>
@@ -249,12 +281,17 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
               autoComplete="one-time-code"
               maxLength={6}
               value={codigo}
-              onChange={(e) =>
-                setCodigo(e.target.value.replace(/\D/g, "").slice(0, 6))
-              }
+              className={errosCampos.codigo ? "field-error" : ""}
+              aria-invalid={Boolean(errosCampos.codigo)}
+              onChange={(e) => {
+                setCodigo(e.target.value.replace(/\D/g, "").slice(0, 6));
+                limparErroCampo("codigo");
+              }}
               placeholder="000000"
-              required
             />
+            {errosCampos.codigo && (
+              <span className="field-error-text">{errosCampos.codigo}</span>
+            )}
 
             <button
               type="submit"
@@ -285,6 +322,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
                   setEtapa(1);
                   setErro("");
                   setMensagem("");
+                  setErrosCampos({});
                 }}
               >
                 Alterar e-mail
@@ -294,7 +332,7 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
         )}
 
         {etapa === 3 && (
-          <form onSubmit={redefinirSenha}>
+          <form onSubmit={redefinirSenha} noValidate>
             <label htmlFor="nova-senha">
               Nova senha
             </label>
@@ -305,10 +343,17 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
               autoComplete="new-password"
               minLength={8}
               value={novaSenha}
-              onChange={(e) => setNovaSenha(e.target.value)}
+              className={errosCampos.novaSenha ? "field-error" : ""}
+              aria-invalid={Boolean(errosCampos.novaSenha)}
+              onChange={(e) => {
+                setNovaSenha(e.target.value);
+                limparErroCampo("novaSenha");
+              }}
               placeholder="Mínimo de 8 caracteres"
-              required
             />
+            {errosCampos.novaSenha && (
+              <span className="field-error-text">{errosCampos.novaSenha}</span>
+            )}
 
             <label
               htmlFor="confirmar-senha"
@@ -323,10 +368,17 @@ function RecuperarSenha({ emailInicial = "", onVoltar }) {
               autoComplete="new-password"
               minLength={8}
               value={confirmarSenha}
-              onChange={(e) => setConfirmarSenha(e.target.value)}
+              className={errosCampos.confirmarSenha ? "field-error" : ""}
+              aria-invalid={Boolean(errosCampos.confirmarSenha)}
+              onChange={(e) => {
+                setConfirmarSenha(e.target.value);
+                limparErroCampo("confirmarSenha");
+              }}
               placeholder="Digite a senha novamente"
-              required
             />
+            {errosCampos.confirmarSenha && (
+              <span className="field-error-text">{errosCampos.confirmarSenha}</span>
+            )}
 
             <button
               type="submit"

@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import api, { getImageUrl } from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { mensagemAmigavel } from "../utils/validacao";
 
 function Interesses({ onAbrirChat }) {
+  const { notificar, confirmar } = useNotificacao();
   const [abaAtiva, setAbaAtiva] = useState("recebidos"); // 'recebidos' ou 'enviados'
   const [recebidos, setRecebidos] = useState([]);
   const [enviados, setEnviados] = useState([]);
@@ -54,8 +57,19 @@ function Interesses({ onAbrirChat }) {
     try {
       await api.patch(`/interesses/${id}/status`, { status: novoStatus });
       await carregarInteresses();
+      const mensagensStatus = {
+        aceito: "Proposta aceita com sucesso!",
+        recusado: "Proposta recusada.",
+        concluido: "Coleta marcada como concluída!",
+        cancelado: "Interesse cancelado.",
+      };
+      notificar.sucesso(
+        mensagensStatus[novoStatus] || "Alteração realizada com sucesso!"
+      );
     } catch (err) {
-      alert(err.message || "Não foi possível atualizar o status.");
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível concluir a operação.")
+      );
     }
   }
 
@@ -230,8 +244,15 @@ function Interesses({ onAbrirChat }) {
                       type="button"
                       className="primary-small"
                       style={{ background: "#2e7d32" }}
-                      onClick={() => {
-                        if (window.confirm("Confirmar que a coleta deste material foi finalizada com sucesso?")) {
+                      onClick={async () => {
+                        const confirmado = await confirmar({
+                          titulo: "Confirmar conclusão",
+                          mensagem:
+                            "Confirmar que a coleta deste material foi finalizada com sucesso?",
+                          textoConfirmar: "Confirmar",
+                          textoCancelar: "Cancelar",
+                        });
+                        if (confirmado) {
                           atualizarStatus(item.id, "concluido");
                         }
                       }}
@@ -245,8 +266,15 @@ function Interesses({ onAbrirChat }) {
                     <button
                       type="button"
                       className="danger-small"
-                      onClick={() => {
-                        if (window.confirm("Deseja cancelar seu interesse neste material?")) {
+                      onClick={async () => {
+                        const confirmado = await confirmar({
+                          titulo: "Cancelar interesse",
+                          mensagem: "Deseja cancelar seu interesse neste material?",
+                          textoConfirmar: "Cancelar interesse",
+                          textoCancelar: "Voltar",
+                          perigoso: true,
+                        });
+                        if (confirmado) {
                           atualizarStatus(item.id, "cancelado");
                         }
                       }}

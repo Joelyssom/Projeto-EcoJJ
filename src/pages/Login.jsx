@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import api from "../services/api";
+import { EMAIL_REGEX } from "../utils/validacao";
 
 function Login({ onLogin, onCadastro, onRecuperarSenha }) {
   const [email, setEmail] = useState("");
@@ -8,14 +9,43 @@ function Login({ onLogin, onCadastro, onRecuperarSenha }) {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
+  const [errosCampos, setErrosCampos] = useState({});
+
+  function limparErroCampo(campo) {
+    setErrosCampos((prev) => {
+      if (!prev[campo]) return prev;
+      const copia = { ...prev };
+      delete copia[campo];
+      return copia;
+    });
+  }
 
   async function entrar(e) {
     e.preventDefault();
     setErro("");
+
+    const novosErros = {};
+    const emailLimpo = email.trim();
+    if (!emailLimpo) {
+      novosErros.email = "Informe seu e-mail.";
+    } else if (!EMAIL_REGEX.test(emailLimpo)) {
+      novosErros.email = "Informe um e-mail válido.";
+    }
+
+    if (!senha) {
+      novosErros.senha = "Informe sua senha.";
+    }
+
+    if (Object.keys(novosErros).length > 0) {
+      setErrosCampos(novosErros);
+      return;
+    }
+
+    setErrosCampos({});
     setCarregando(true);
 
     try {
-      const dados = await api.post("/auth/login", { email, senha });
+      const dados = await api.post("/auth/login", { email: emailLimpo, senha });
 
       localStorage.setItem("ecojj_token", dados.token);
       localStorage.setItem("ecojj_usuario", JSON.stringify(dados.usuario));
@@ -55,16 +85,23 @@ function Login({ onLogin, onCadastro, onRecuperarSenha }) {
           </div>
         )}
 
-        <form onSubmit={entrar}>
+        <form onSubmit={entrar} noValidate>
           <label htmlFor="login-email">E-mail</label>
           <input
             id="login-email"
             type="email"
             placeholder="seu@email.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
+            className={errosCampos.email ? "field-error" : ""}
+            aria-invalid={Boolean(errosCampos.email)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              limparErroCampo("email");
+            }}
           />
+          {errosCampos.email && (
+            <span className="field-error-text">{errosCampos.email}</span>
+          )}
 
           <label htmlFor="login-senha">Senha</label>
           <div style={{ position: "relative" }}>
@@ -73,8 +110,12 @@ function Login({ onLogin, onCadastro, onRecuperarSenha }) {
               type={mostrarSenha ? "text" : "password"}
               placeholder="••••••••"
               value={senha}
-              onChange={(e) => setSenha(e.target.value)}
-              required
+              className={errosCampos.senha ? "field-error" : ""}
+              aria-invalid={Boolean(errosCampos.senha)}
+              onChange={(e) => {
+                setSenha(e.target.value);
+                limparErroCampo("senha");
+              }}
               style={{ width: "100%", paddingRight: "42px" }}
             />
 
@@ -130,6 +171,9 @@ function Login({ onLogin, onCadastro, onRecuperarSenha }) {
               )}
             </button>
           </div>
+          {errosCampos.senha && (
+            <span className="field-error-text">{errosCampos.senha}</span>
+          )}
 
           <div style={{ textAlign: "right", margin: "10px 0 18px" }}>
             <button

@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import api from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { mensagemAmigavel } from "../utils/validacao";
 
 const FATOR_IMPACTO = {
   co2PorColeta: 0.5,     // kg de CO2 evitado por item coletado
@@ -8,6 +10,8 @@ const FATOR_IMPACTO = {
 };
 
 function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
+  const { notificar, confirmar } = useNotificacao();
+
   const [dadosPerfil, setDadosPerfil] = useState(null);
   const [estatisticas, setEstatisticas] = useState({
     publicacoes: 0,
@@ -38,20 +42,18 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
   const [salvando, setSalvando] = useState(false);
   const [mensagemSucesso, setMensagemSucesso] = useState("");
-
-  // Estado para o Toast Flutuante
-  const [toastAtivo, setToastAtivo] = useState(false);
-  const [toastMensagem, setToastMensagem] = useState("");
-
   const [erro, setErro] = useState("");
+  const [errosEdicao, setErrosEdicao] = useState({});
+  const [errosSenha, setErrosSenha] = useState({});
+  const [errosExclusao, setErrosExclusao] = useState({});
 
-  // Função para disparar o Toast flutuante
-  function dispararToast(msg) {
-    setToastMensagem(msg);
-    setToastAtivo(true);
-    setTimeout(() => {
-      setToastAtivo(false);
-    }, 4000);
+  function limparErro(setter, campo) {
+    setter((prev) => {
+      if (!prev[campo]) return prev;
+      const copia = { ...prev };
+      delete copia[campo];
+      return copia;
+    });
   }
 
   useEffect(() => {
@@ -95,9 +97,24 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
   async function salvarEdicao(e) {
     e.preventDefault();
-    setSalvando(true);
     setErro("");
     setMensagemSucesso("");
+
+    const novosErros = {};
+    if (!nome.trim()) {
+      novosErros.nome = "Informe seu nome.";
+    }
+    if (isEmpresa && !razaoSocial.trim()) {
+      novosErros.razaoSocial = "Informe a razão social.";
+    }
+
+    if (Object.keys(novosErros).length > 0) {
+      setErrosEdicao(novosErros);
+      return;
+    }
+
+    setErrosEdicao({});
+    setSalvando(true);
 
     try {
       let usuarioAtualizado = dadosPerfil;
@@ -117,12 +134,12 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
       // 2. Atualiza os demais dados do perfil (sem sobrescrever 'foto' com base64)
       const payload = {
-        nome,
+        nome: nome.trim(),
         telefone,
         cidade,
         estado,
         bio,
-        razaoSocial,
+        razaoSocial: razaoSocial.trim(),
         categoria
       };
 
@@ -130,9 +147,9 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       const finalUsuario = res?.usuario || usuarioAtualizado;
 
       setDadosPerfil(finalUsuario);
-      const msgSucessoTexto = "Perfil e foto atualizados com sucesso!";
+      const msgSucessoTexto = "Alterações salvas!";
       setMensagemSucesso(msgSucessoTexto);
-      dispararToast(msgSucessoTexto);
+      notificar.sucesso(msgSucessoTexto);
 
       setEditando(false);
       setFotoArquivo(null);
@@ -142,13 +159,12 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
         onAtualizarUsuario(finalUsuario);
       }
     } catch (err) {
-      console.error("DETALHE DO ERRO NO BACKEND:", err.response?.data || err);
-      setErro(
-        err.response?.data?.erro ||
-        err.response?.data?.mensagem ||
-        err.message ||
-        "Erro ao atualizar dados do perfil."
+      const msgErro = mensagemAmigavel(
+        err,
+        "Não foi possível salvar as alterações."
       );
+      setErro(msgErro);
+      notificar.erro(msgErro);
     } finally {
       setSalvando(false);
     }
@@ -156,21 +172,40 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
   async function alterarSenha(e) {
     e.preventDefault();
-    setSalvando(true);
     setErro("");
     setMensagemSucesso("");
 
+    const novosErros = {};
+    if (!senhaAtual) {
+      novosErros.senhaAtual = "Informe sua senha atual.";
+    }
+    if (!novaSenha) {
+      novosErros.novaSenha = "Informe a nova senha.";
+    } else if (novaSenha.length < 6) {
+      novosErros.novaSenha = "A nova senha deve ter no mínimo 6 caracteres.";
+    }
+
+    if (Object.keys(novosErros).length > 0) {
+      setErrosSenha(novosErros);
+      return;
+    }
+
+    setErrosSenha({});
+    setSalvando(true);
+
     try {
       await api.post("/usuarios/alterar-senha", { senhaAtual, novaSenha });
-      const msgSucessoTexto = "Senha alterada com sucesso.";
+      const msgSucessoTexto = "Senha alterada com sucesso!";
       setMensagemSucesso(msgSucessoTexto);
-      dispararToast(msgSucessoTexto);
+      notificar.sucesso(msgSucessoTexto);
 
       setMostrarModalSenha(false);
       setSenhaAtual("");
       setNovaSenha("");
     } catch (err) {
-      setErro(err.message || "Erro ao alterar senha.");
+      const msgErro = mensagemAmigavel(err, "Não foi possível alterar a senha.");
+      setErro(msgErro);
+      notificar.erro(msgErro);
     } finally {
       setSalvando(false);
     }
@@ -188,33 +223,45 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       a.download = `ecojj-dados-pessoais-${Date.now()}.json`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (err) {
-      alert("Erro ao exportar dados: " + err.message);
+      notificar.sucesso("Dados exportados com sucesso!");
+    } catch {
+      notificar.erro("Não foi possível exportar seus dados.");
     }
   }
 
   async function excluirContaLGPD(e) {
     e.preventDefault();
-    if (!senhaExclusao) return;
-
-    if (
-      !window.confirm(
-        "Atenção: essa ação é definitiva e removerá permanentemente seu cadastro, anúncios e histórico de mensagens. Deseja prosseguir?"
-      )
-    ) {
+    if (!senhaExclusao) {
+      setErrosExclusao({ senhaExclusao: "Informe sua senha para confirmar." });
       return;
     }
 
+    const confirmado = await confirmar({
+      titulo: "Excluir conta definitivamente",
+      mensagem:
+        "Atenção: essa ação é definitiva e removerá permanentemente seu cadastro, anúncios e histórico de mensagens. Deseja prosseguir?",
+      textoConfirmar: "Excluir conta",
+      textoCancelar: "Cancelar",
+      perigoso: true,
+    });
+
+    if (!confirmado) {
+      return;
+    }
+
+    setErrosExclusao({});
     setSalvando(true);
     try {
       await api.delete("/usuarios/conta", {
         headers: { "Content-Type": "application/json" },
         data: { senha: senhaExclusao }
       });
-      alert("Sua conta foi excluída com sucesso.");
+      notificar.sucesso("Sua conta foi excluída com sucesso.");
       if (onLogout) onLogout();
     } catch (err) {
-      alert("Erro ao excluir conta: " + err.message);
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível excluir a conta.")
+      );
       setSalvando(false);
     }
   }
@@ -232,34 +279,6 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
 
   return (
     <div className="page-container" style={{ position: "relative" }}>
-
-      {/* TOAST FLUTUANTE DE SUCESSO */}
-      <div
-        style={{
-          position: "fixed",
-          top: "20px",
-          right: "20px",
-          background: "#2e7d32",
-          color: "white",
-          padding: "14px 22px",
-          borderRadius: "12px",
-          boxShadow: "0 6px 20px rgba(0,0,0,0.15)",
-          display: "flex",
-          alignItems: "center",
-          gap: "10px",
-          zIndex: 99999,
-          fontWeight: "600",
-          fontSize: "14px",
-          transition: "all 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55)",
-          transform: toastAtivo ? "translateY(0) scale(1)" : "translateY(-20px) scale(0.9)",
-          opacity: toastAtivo ? 1 : 0,
-          pointerEvents: toastAtivo ? "auto" : "none"
-        }}
-      >
-        <span style={{ fontSize: "18px" }}>✨</span>
-        <span>{toastMensagem}</span>
-      </div>
-
       <div className="page-title">
         <span className="badge">
           {isEmpresa ? "🏢 Conta Empresarial / Cooperativa" : "👤 Conta Pessoal"}
@@ -286,7 +305,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       ) : editando ? (
         <div className="form-card" style={{ maxWidth: "650px", margin: "0 auto 30px" }}>
           <h2>Editar Perfil</h2>
-          <form onSubmit={salvarEdicao}>
+          <form onSubmit={salvarEdicao} noValidate>
             <div style={{ textAlign: "center", marginBottom: "20px" }}>
               <div
                 style={{
@@ -319,32 +338,56 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
               </label>
             </div>
 
-            <label>Nome completo / Responsável</label>
-            <input value={nome} onChange={(e) => setNome(e.target.value)} required />
+            <label htmlFor="perfil-nome">Nome completo / Responsável</label>
+            <input
+              id="perfil-nome"
+              value={nome}
+              className={errosEdicao.nome ? "field-error" : ""}
+              aria-invalid={Boolean(errosEdicao.nome)}
+              onChange={(e) => {
+                setNome(e.target.value);
+                limparErro(setErrosEdicao, "nome");
+              }}
+            />
+            {errosEdicao.nome && (
+              <span className="field-error-text">{errosEdicao.nome}</span>
+            )}
 
-            <label>Telefone / WhatsApp</label>
-            <input placeholder="(83) 98888-7777" value={telefone} onChange={(e) => setTelefone(e.target.value)} />
+            <label htmlFor="perfil-telefone">Telefone / WhatsApp</label>
+            <input id="perfil-telefone" placeholder="(83) 98888-7777" value={telefone} onChange={(e) => setTelefone(e.target.value)} />
 
             <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "10px" }}>
               <div>
-                <label>Cidade</label>
-                <input placeholder="João Pessoa" value={cidade} onChange={(e) => setCidade(e.target.value)} />
+                <label htmlFor="perfil-cidade">Cidade</label>
+                <input id="perfil-cidade" placeholder="João Pessoa" value={cidade} onChange={(e) => setCidade(e.target.value)} />
               </div>
               <div>
-                <label>Estado</label>
-                <input placeholder="PB" value={estado} maxLength={2} onChange={(e) => setEstado(e.target.value.toUpperCase())} />
+                <label htmlFor="perfil-estado">Estado</label>
+                <input id="perfil-estado" placeholder="PB" value={estado} maxLength={2} onChange={(e) => setEstado(e.target.value.toUpperCase())} />
               </div>
             </div>
 
-            <label>Biografia / Descrição pessoal</label>
-            <textarea placeholder="Fale um pouco sobre seu interesse em reciclagem..." rows="3" value={bio} onChange={(e) => setBio(e.target.value)} />
+            <label htmlFor="perfil-bio">Biografia / Descrição pessoal</label>
+            <textarea id="perfil-bio" placeholder="Fale um pouco sobre seu interesse em reciclagem..." rows="3" value={bio} onChange={(e) => setBio(e.target.value)} />
 
             {isEmpresa && (
               <>
-                <label>Razão Social</label>
-                <input value={razaoSocial} onChange={(e) => setRazaoSocial(e.target.value)} required />
-                <label>Categoria de Atuação</label>
-                <input value={categoria} onChange={(e) => setCategoria(e.target.value)} />
+                <label htmlFor="perfil-razao">Razão Social</label>
+                <input
+                  id="perfil-razao"
+                  value={razaoSocial}
+                  className={errosEdicao.razaoSocial ? "field-error" : ""}
+                  aria-invalid={Boolean(errosEdicao.razaoSocial)}
+                  onChange={(e) => {
+                    setRazaoSocial(e.target.value);
+                    limparErro(setErrosEdicao, "razaoSocial");
+                  }}
+                />
+                {errosEdicao.razaoSocial && (
+                  <span className="field-error-text">{errosEdicao.razaoSocial}</span>
+                )}
+                <label htmlFor="perfil-categoria">Categoria de Atuação</label>
+                <input id="perfil-categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} />
               </>
             )}
 
@@ -355,6 +398,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
                 style={{ flex: 1 }}
                 onClick={() => {
                   setEditando(false);
+                  setErrosEdicao({});
                   setFotoPreview(null);
                   setFotoArquivo(null);
                 }}
@@ -477,13 +521,50 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
           <div className="auth-card" style={{ maxWidth: "400px", width: "90%", margin: 0 }}>
             <h3>Alterar Senha</h3>
-            <form onSubmit={alterarSenha}>
-              <label>Senha atual</label>
-              <input type="password" required value={senhaAtual} onChange={(e) => setSenhaAtual(e.target.value)} />
-              <label>Nova senha (mínimo 6 caracteres)</label>
-              <input type="password" required value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} />
+            <form onSubmit={alterarSenha} noValidate>
+              <label htmlFor="perfil-senha-atual">Senha atual</label>
+              <input
+                id="perfil-senha-atual"
+                type="password"
+                value={senhaAtual}
+                className={errosSenha.senhaAtual ? "field-error" : ""}
+                aria-invalid={Boolean(errosSenha.senhaAtual)}
+                onChange={(e) => {
+                  setSenhaAtual(e.target.value);
+                  limparErro(setErrosSenha, "senhaAtual");
+                }}
+              />
+              {errosSenha.senhaAtual && (
+                <span className="field-error-text">{errosSenha.senhaAtual}</span>
+              )}
+
+              <label htmlFor="perfil-nova-senha">Nova senha (mínimo 6 caracteres)</label>
+              <input
+                id="perfil-nova-senha"
+                type="password"
+                value={novaSenha}
+                className={errosSenha.novaSenha ? "field-error" : ""}
+                aria-invalid={Boolean(errosSenha.novaSenha)}
+                onChange={(e) => {
+                  setNovaSenha(e.target.value);
+                  limparErro(setErrosSenha, "novaSenha");
+                }}
+              />
+              {errosSenha.novaSenha && (
+                <span className="field-error-text">{errosSenha.novaSenha}</span>
+              )}
+
               <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
-                <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => setMostrarModalSenha(false)} disabled={salvando}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setMostrarModalSenha(false);
+                    setErrosSenha({});
+                  }}
+                  disabled={salvando}
+                >
                   Cancelar
                 </button>
                 <button type="submit" className="primary-button" style={{ flex: 1 }} disabled={salvando}>
@@ -502,14 +583,36 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
             <p style={{ fontSize: "13px", color: "var(--text-light)", margin: "8px 0 16px" }}>
               Por segurança, digite sua senha para confirmar a exclusão de todos os seus dados.
             </p>
-            <form onSubmit={excluirContaLGPD}>
-              <label>Confirme sua senha</label>
-              <input type="password" required value={senhaExclusao} onChange={(e) => setSenhaExclusao(e.target.value)} />
+            <form onSubmit={excluirContaLGPD} noValidate>
+              <label htmlFor="perfil-senha-exclusao">Confirme sua senha</label>
+              <input
+                id="perfil-senha-exclusao"
+                type="password"
+                value={senhaExclusao}
+                className={errosExclusao.senhaExclusao ? "field-error" : ""}
+                aria-invalid={Boolean(errosExclusao.senhaExclusao)}
+                onChange={(e) => {
+                  setSenhaExclusao(e.target.value);
+                  limparErro(setErrosExclusao, "senhaExclusao");
+                }}
+              />
+              {errosExclusao.senhaExclusao && (
+                <span className="field-error-text">{errosExclusao.senhaExclusao}</span>
+              )}
               <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
-                <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => setMostrarModalExclusao(false)} disabled={salvando}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setMostrarModalExclusao(false);
+                    setErrosExclusao({});
+                  }}
+                  disabled={salvando}
+                >
                   Cancelar
                 </button>
-                <button type="submit" className="danger-small" style={{ flex: 1, padding: "12px", background: "var(--danger)", color: "white" }} disabled={salvando || !senhaExclusao}>
+                <button type="submit" className="danger-small" style={{ flex: 1, padding: "12px", background: "var(--danger)", color: "white" }} disabled={salvando}>
                   {salvando ? "Excluindo..." : "Confirmar Exclusão"}
                 </button>
               </div>

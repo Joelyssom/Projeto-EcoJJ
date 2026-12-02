@@ -1,8 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import L from "leaflet";
 import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import api from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { coordenadaValida, mensagemAmigavel } from "../utils/validacao";
+
+const CENTRO_MAPA_INICIAL = [-7.1195, -34.845];
 
 const customPin = L.divIcon({
   className: "custom-eco-pin",
@@ -59,6 +63,8 @@ const DICAS_RECICLAGEM = {
 };
 
 function Publicar({ onPublicar }) {
+  const { notificar } = useNotificacao();
+
   const [imagem, setImagem] = useState(null);
   const [imagemPreview, setImagemPreview] = useState(null);
 
@@ -67,34 +73,64 @@ function Publicar({ onPublicar }) {
   const [iaResultado, setIaResultado] = useState(null);
 
   const [material, setMaterial] = useState("");
-  const [categoria, setCategoria] = useState("Plástico");
+  const [categoria, setCategoria] = useState("");
   const [quantidade, setQuantidade] = useState("");
-  const [estado, setEstado] = useState("Bom");
+  const [estado, setEstado] = useState("");
   const [descricao, setDescricao] = useState("");
-  
-  // Posição inicial no mapa (Centro padrão: João Pessoa - PB)
-  const [posicaoSelecionada, setPosicaoSelecionada] = useState([-7.1195, -34.8450]);
-  const [enderecoLegivel, setEnderecoLegivel] = useState("João Pessoa - PB");
+
+  // Nenhuma localização pré-selecionada; usuário escolhe manualmente no mapa ou via GPS
+  const [posicaoSelecionada, setPosicaoSelecionada] = useState(null);
+  const [enderecoLegivel, setEnderecoLegivel] = useState("");
   const [buscandoEndereco, setBuscandoEndereco] = useState(false);
-  
-  const [coleta, setColeta] = useState("Posso entregar");
+
+  const [coleta, setColeta] = useState("");
 
   const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState("");
+  const [erros, setErros] = useState({});
+
+  const limparErroCampo = useCallback((campo) => {
+    setErros((prev) => {
+      if (!prev[campo]) return prev;
+      const copia = { ...prev };
+      delete copia[campo];
+      return copia;
+    });
+  }, []);
+
+  const selecionarPosicao = useCallback(
+    (novaPosicao) => {
+      if (!coordenadaValida(novaPosicao)) return;
+      setPosicaoSelecionada(novaPosicao);
+      limparErroCampo("localizacao");
+    },
+    [limparErroCampo]
+  );
 
   // Sempre que a posição no mapa mudar, busca o nome do endereço correspondente
   useEffect(() => {
+    if (!coordenadaValida(posicaoSelecionada)) {
+      return;
+    }
+
+    let ativo = true;
+
     async function obterEnderecoFormatado(lat, lng) {
       try {
         setBuscandoEndereco(true);
-        const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14&addressdetails=1`);
+        const response = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14&addressdetails=1`
+        );
         const data = await response.json();
-        
+
+        if (!ativo) return;
+
         if (data && data.address) {
           const addr = data.address;
-          const rua = addr.road || addr.suburb || addr.neighbourhood || addr.city_district || "";
-          const cidade = addr.city || addr.town || addr.municipality || addr.state_district || "Paraíba";
-          
+          const rua =
+            addr.road || addr.suburb || addr.neighbourhood || addr.city_district || "";
+          const cidade =
+            addr.city || addr.town || addr.municipality || addr.state_district || "Paraíba";
+
           if (rua) {
             setEnderecoLegivel(`${rua}, ${cidade} - PB`);
           } else {
@@ -103,16 +139,22 @@ function Publicar({ onPublicar }) {
         } else {
           setEnderecoLegivel(`Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`);
         }
-      } catch (err) {
-        setEnderecoLegivel(`Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`);
+      } catch {
+        if (ativo) {
+          setEnderecoLegivel(`Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`);
+        }
       } finally {
-        setBuscandoEndereco(false);
+        if (ativo) {
+          setBuscandoEndereco(false);
+        }
       }
     }
 
-    if (posicaoSelecionada) {
-      obterEnderecoFormatado(posicaoSelecionada[0], posicaoSelecionada[1]);
-    }
+    obterEnderecoFormatado(posicaoSelecionada[0], posicaoSelecionada[1]);
+
+    return () => {
+      ativo = false;
+    };
   }, [posicaoSelecionada]);
 
   function handleImageChange(e) {
@@ -122,6 +164,7 @@ function Publicar({ onPublicar }) {
       setImagemPreview(URL.createObjectURL(file));
       setIaMensagem(null);
       setIaResultado(null);
+      limparErroCampo("imagem");
     }
   }
 
@@ -132,20 +175,20 @@ function Publicar({ onPublicar }) {
         (position) => {
           const lat = position.coords.latitude;
           const lng = position.coords.longitude;
-          setPosicaoSelecionada([lat, lng]);
+          selecionarPosicao([lat, lng]);
         },
-        (error) => {
-          alert("Não foi possível obter sua localização: " + error.message);
+        () => {
+          notificar.erro("Não foi possível obter sua localização atual.");
         }
       );
     } else {
-      alert("Geolocalização não é suportada pelo seu navegador.");
+      notificar.info("Seu navegador não oferece suporte à localização automática.");
     }
   }
 
   async function identificarComIA() {
     if (!imagem) {
-      alert("Por favor, selecione uma imagem antes de solicitar a identificação com IA.");
+      notificar.info("Selecione uma fotografia antes de usar a identificação automática.");
       return;
     }
 
@@ -174,10 +217,22 @@ function Publicar({ onPublicar }) {
       setIaResultado(data);
 
       if (data.status === "MATERIAL_IDENTIFICADO") {
-        if (data.material) setMaterial(data.material);
-        if (data.categoria) setCategoria(data.categoria);
-        if (data.quantidade) setQuantidade(data.quantidade);
-        if (data.estado) setEstado(data.estado);
+        if (data.material) {
+          setMaterial(data.material);
+          limparErroCampo("material");
+        }
+        if (data.categoria) {
+          setCategoria(data.categoria);
+          limparErroCampo("categoria");
+        }
+        if (data.quantidade) {
+          setQuantidade(data.quantidade);
+          limparErroCampo("quantidade");
+        }
+        if (data.estado) {
+          setEstado(data.estado);
+          limparErroCampo("estado");
+        }
         if (data.descricao) setDescricao(data.descricao);
 
         setIaMensagem({
@@ -221,26 +276,61 @@ function Publicar({ onPublicar }) {
     }
   }
 
+  function validarFormulario() {
+    const novosErros = {};
+
+    if (!imagem) {
+      novosErros.imagem = "Envie uma fotografia do material.";
+    }
+    if (!material.trim()) {
+      novosErros.material = "Informe o nome do material.";
+    }
+    if (!categoria.trim()) {
+      novosErros.categoria = "Selecione uma categoria.";
+    }
+    if (!quantidade.trim()) {
+      novosErros.quantidade = "Informe a quantidade aproximada.";
+    }
+    if (!estado.trim()) {
+      novosErros.estado = "Selecione o estado de conservação.";
+    }
+    if (!coleta.trim()) {
+      novosErros.coleta = "Selecione a forma de coleta ou entrega.";
+    }
+    if (!coordenadaValida(posicaoSelecionada)) {
+      novosErros.localizacao = "Selecione uma localização válida no mapa.";
+    }
+
+    return novosErros;
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
-    setErro("");
+
+    const novosErros = validarFormulario();
+    if (Object.keys(novosErros).length > 0) {
+      setErros(novosErros);
+      return;
+    }
+
+    setErros({});
     setEnviando(true);
 
+    const enderecoFinal =
+      enderecoLegivel.trim() ||
+      `Lat: ${posicaoSelecionada[0].toFixed(4)}, Lng: ${posicaoSelecionada[1].toFixed(4)}`;
+
     const formData = new FormData();
-    formData.append("titulo", material || "Material para Reuso");
-    formData.append("categoria", categoria || "Outros");
-    formData.append("quantidade", quantidade || "1 unidade");
-    formData.append("estado", estado || "Bom");
-    formData.append("descricao", descricao || "");
-    // Envia o endereço legível para aparecer bonito nos cards do sistema
-    formData.append("localizacao", enderecoLegivel);
-    formData.append("forma_coleta", coleta || "A combinar");
+    formData.append("titulo", material.trim());
+    formData.append("categoria", categoria.trim());
+    formData.append("quantidade", quantidade.trim());
+    formData.append("estado", estado.trim());
+    formData.append("descricao", descricao.trim());
+    formData.append("localizacao", enderecoFinal);
+    formData.append("forma_coleta", coleta.trim());
     formData.append("latitude", posicaoSelecionada[0].toString());
     formData.append("longitude", posicaoSelecionada[1].toString());
-
-    if (imagem) {
-      formData.append("imagens", imagem);
-    }
+    formData.append("imagens", imagem);
 
     try {
       const resposta = await api.upload("/materiais", formData);
@@ -248,7 +338,9 @@ function Publicar({ onPublicar }) {
         onPublicar(resposta.material);
       }
     } catch (err) {
-      setErro(err.message || "Erro ao publicar anúncio de material.");
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível publicar o material.")
+      );
     } finally {
       setEnviando(false);
     }
@@ -266,27 +358,11 @@ function Publicar({ onPublicar }) {
         </p>
       </div>
 
-      {erro && (
-        <div
-          className="auth-error-message"
-          style={{
-            color: "var(--danger)",
-            marginBottom: "20px",
-            padding: "12px",
-            background: "#ffebee",
-            borderRadius: "8px",
-            fontWeight: "bold",
-          }}
-        >
-          ⚠️ {erro}
-        </div>
-      )}
-
       <div className="publication-layout">
         <section className="form-card">
           <h2>1. Fotografia e Identificação</h2>
 
-          <div className="upload-area">
+          <div className={`upload-area${erros.imagem ? " field-error" : ""}`}>
             {imagemPreview ? (
               <div style={{ textAlign: "center" }}>
                 <img
@@ -343,6 +419,9 @@ function Publicar({ onPublicar }) {
               </>
             )}
           </div>
+          {erros.imagem && (
+            <span className="field-error-text">{erros.imagem}</span>
+          )}
 
           <button
             type="button"
@@ -679,20 +758,35 @@ function Publicar({ onPublicar }) {
         <section className="form-card">
           <h2>2. Informações e Localização Precisa</h2>
 
-          <form onSubmit={handleSubmit}>
-            <label>Nome do Material</label>
+          <form onSubmit={handleSubmit} noValidate>
+            <label htmlFor="pub-material">Nome do Material *</label>
             <input
+              id="pub-material"
               value={material}
-              onChange={(e) => setMaterial(e.target.value)}
+              className={erros.material ? "field-error" : ""}
+              onChange={(e) => {
+                setMaterial(e.target.value);
+                limparErroCampo("material");
+              }}
               placeholder="Ex.: Caixas de papelão, Garrafas PET, Sucata de cobre"
-              required
+              aria-invalid={Boolean(erros.material)}
             />
+            {erros.material && (
+              <span className="field-error-text">{erros.material}</span>
+            )}
 
-            <label>Categoria</label>
+            <label htmlFor="pub-categoria">Categoria *</label>
             <select
+              id="pub-categoria"
               value={categoria}
-              onChange={(e) => setCategoria(e.target.value)}
+              className={erros.categoria ? "field-error" : ""}
+              onChange={(e) => {
+                setCategoria(e.target.value);
+                limparErroCampo("categoria");
+              }}
+              aria-invalid={Boolean(erros.categoria)}
             >
+              <option value="">Selecione uma categoria</option>
               <option value="Papel">Papel / Papelão</option>
               <option value="Plástico">Plástico</option>
               <option value="Vidro">Vidro</option>
@@ -700,27 +794,49 @@ function Publicar({ onPublicar }) {
               <option value="Eletrônicos">Eletrônicos</option>
               <option value="Outros">Outros</option>
             </select>
+            {erros.categoria && (
+              <span className="field-error-text">{erros.categoria}</span>
+            )}
 
-            <label>Quantidade aproximada</label>
+            <label htmlFor="pub-quantidade">Quantidade aproximada *</label>
             <input
+              id="pub-quantidade"
               value={quantidade}
-              onChange={(e) => setQuantidade(e.target.value)}
+              className={erros.quantidade ? "field-error" : ""}
+              onChange={(e) => {
+                setQuantidade(e.target.value);
+                limparErroCampo("quantidade");
+              }}
               placeholder="Ex.: 15 kg, 40 unidades, 2 sacos de 50L"
-              required
+              aria-invalid={Boolean(erros.quantidade)}
             />
+            {erros.quantidade && (
+              <span className="field-error-text">{erros.quantidade}</span>
+            )}
 
-            <label>Estado de conservação</label>
+            <label htmlFor="pub-estado">Estado de conservação *</label>
             <select
+              id="pub-estado"
               value={estado}
-              onChange={(e) => setEstado(e.target.value)}
+              className={erros.estado ? "field-error" : ""}
+              onChange={(e) => {
+                setEstado(e.target.value);
+                limparErroCampo("estado");
+              }}
+              aria-invalid={Boolean(erros.estado)}
             >
+              <option value="">Selecione o estado de conservação</option>
               <option value="Bom">Bom (limpo e pronto para reuso)</option>
               <option value="Regular">Regular (necessita limpeza ou triagem)</option>
               <option value="Usado">Usado / Sucata</option>
             </select>
+            {erros.estado && (
+              <span className="field-error-text">{erros.estado}</span>
+            )}
 
-            <label>Descrição e Detalhes</label>
+            <label htmlFor="pub-descricao">Descrição e Detalhes (opcional)</label>
             <textarea
+              id="pub-descricao"
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
               placeholder="Descreva as condições, dimensões e como o material está embalado..."
@@ -730,10 +846,10 @@ function Publicar({ onPublicar }) {
             {/* SELETOR DE LOCALIZAÇÃO INTERATIVO LIVRE ESTILO UBER */}
             <div style={{ marginTop: "15px", marginBottom: "15px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                <label style={{ margin: 0, fontWeight: "bold" }}>🗺️ Selecione o local exato no mapa:</label>
-                <button 
-                  type="button" 
-                  className="secondary-button" 
+                <label style={{ margin: 0, fontWeight: "bold" }}>🗺️ Selecione o local exato no mapa: *</label>
+                <button
+                  type="button"
+                  className="secondary-button"
                   style={{ fontSize: "11px", padding: "5px 10px" }}
                   onClick={usarMinhaLocalizacaoGPS}
                 >
@@ -744,10 +860,10 @@ function Publicar({ onPublicar }) {
                 Clique no mapa ou arraste o pino para a localização exata da coleta.
               </p>
 
-              <div style={{ width: "100%", height: "220px", borderRadius: "10px", overflow: "hidden", border: "2px solid var(--border)" }}>
-                <MapContainer 
-                  center={posicaoSelecionada} 
-                  zoom={13} 
+              <div className={`map-picker-box${erros.localizacao ? " field-error" : ""}`}>
+                <MapContainer
+                  center={posicaoSelecionada || CENTRO_MAPA_INICIAL}
+                  zoom={13}
                   style={{ width: "100%", height: "100%" }}
                 >
                   <TileLayer
@@ -755,24 +871,42 @@ function Publicar({ onPublicar }) {
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                   />
                   <AtualizarCentroMapa posicao={posicaoSelecionada} />
-                  <SeletorDePonto posicao={posicaoSelecionada} setPosicao={setPosicaoSelecionada} />
+                  <SeletorDePonto posicao={posicaoSelecionada} setPosicao={selecionarPosicao} />
                 </MapContainer>
               </div>
-              
-              <div style={{ fontSize: "12px", color: "var(--primary-dark, #0c6b37)", marginTop: "6px", fontWeight: "600" }}>
-                📍 Endereço detetado: {buscandoEndereco ? "A localizar endereço..." : enderecoLegivel}
-              </div>
+
+              {erros.localizacao ? (
+                <span className="field-error-text">{erros.localizacao}</span>
+              ) : posicaoSelecionada ? (
+                <div style={{ fontSize: "12px", color: "var(--primary-dark, #0c6b37)", marginTop: "6px", fontWeight: "600" }}>
+                  📍 Endereço selecionado: {buscandoEndereco ? "A localizar endereço..." : enderecoLegivel}
+                </div>
+              ) : (
+                <div style={{ fontSize: "12px", color: "var(--text-light)", marginTop: "6px" }}>
+                  📍 Nenhuma localização selecionada. Clique no mapa ou use o GPS.
+                </div>
+              )}
             </div>
 
-            <label>Forma de coleta / entrega</label>
+            <label htmlFor="pub-coleta">Forma de coleta / entrega *</label>
             <select
+              id="pub-coleta"
               value={coleta}
-              onChange={(e) => setColeta(e.target.value)}
+              className={erros.coleta ? "field-error" : ""}
+              onChange={(e) => {
+                setColeta(e.target.value);
+                limparErroCampo("coleta");
+              }}
+              aria-invalid={Boolean(erros.coleta)}
             >
+              <option value="">Selecione a forma de coleta / entrega</option>
               <option value="Posso entregar">Posso entregar</option>
               <option value="Posso buscar">Receptor deve buscar no local</option>
               <option value="Podemos combinar">A combinar pelo chat</option>
             </select>
+            {erros.coleta && (
+              <span className="field-error-text">{erros.coleta}</span>
+            )}
 
             <button
               type="submit"
@@ -780,7 +914,7 @@ function Publicar({ onPublicar }) {
               disabled={enviando}
               style={{ marginTop: "20px" }}
             >
-              {enviando ? "Publicando no banco de dados..." : "Publicar material"}
+              {enviando ? "Publicando..." : "Publicar material"}
             </button>
           </form>
         </section>
