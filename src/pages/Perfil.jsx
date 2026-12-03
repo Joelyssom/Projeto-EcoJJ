@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import api from "../services/api";
+import api, { getImageUrl } from "../services/api";
 import { useNotificacao } from "../context/notificacaoContext";
 import { mensagemAmigavel } from "../utils/validacao";
 
@@ -9,7 +9,13 @@ const FATOR_IMPACTO = {
   residuosPorColeta: 1.0 // kg de resíduos destinados corretamente
 };
 
-function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
+function Perfil({
+  usuario: usuarioProp,
+  onAtualizarUsuario,
+  onLogout,
+  onEditarMaterial,
+  onMateriaisAtualizados
+}) {
   const { notificar, confirmar } = useNotificacao();
 
   const [dadosPerfil, setDadosPerfil] = useState(null);
@@ -19,6 +25,9 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
     avaliacao: 5.0
   });
   const [carregando, setCarregando] = useState(true);
+  const [meusMateriais, setMeusMateriais] = useState([]);
+  const [carregandoMateriais, setCarregandoMateriais] = useState(true);
+  const [excluindoMaterialId, setExcluindoMaterialId] = useState(null);
 
   const [editando, setEditando] = useState(false);
   const [nome, setNome] = useState("");
@@ -60,10 +69,14 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
     let ativo = true;
     (async () => {
       try {
-        const data = await api.get("/usuarios/perfil");
+        const [data, listaMateriais] = await Promise.all([
+          api.get("/usuarios/perfil"),
+          api.get("/materiais/meus").catch(() => [])
+        ]);
         if (!ativo) return;
         setDadosPerfil(data.usuario);
         setEstatisticas(data.estatisticas);
+        setMeusMateriais(Array.isArray(listaMateriais) ? listaMateriais : []);
 
         setNome(data.usuario.nome || "");
         setTelefone(data.usuario.telefone || "");
@@ -78,6 +91,7 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       } finally {
         if (ativo) {
           setCarregando(false);
+          setCarregandoMateriais(false);
         }
       }
     })();
@@ -86,6 +100,41 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
       ativo = false;
     };
   }, []);
+
+  async function excluirMinhaPublicacao(mat) {
+    const titulo = mat.titulo || mat.material || "este material";
+    const confirmado = await confirmar({
+      titulo: "Excluir publicação",
+      mensagem: `Deseja realmente excluir "${titulo}"? Esta ação não pode ser desfeita.`,
+      textoConfirmar: "Excluir",
+      textoCancelar: "Cancelar",
+      perigoso: true
+    });
+
+    if (!confirmado) return;
+
+    setExcluindoMaterialId(mat.id);
+    try {
+      await api.delete(`/materiais/${mat.id}`);
+      setMeusMateriais((prev) => prev.filter((item) => item.id !== mat.id));
+      if (mat.status === "disponivel") {
+        setEstatisticas((prev) => ({
+          ...prev,
+          publicacoes: Math.max(0, Number(prev.publicacoes || 0) - 1)
+        }));
+      }
+      if (onMateriaisAtualizados) {
+        onMateriaisAtualizados();
+      }
+      notificar.sucesso("Publicação excluída com sucesso!");
+    } catch (err) {
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível excluir a publicação.")
+      );
+    } finally {
+      setExcluindoMaterialId(null);
+    }
+  }
 
   function handleFotoChange(e) {
     const file = e.target.files?.[0];
@@ -498,6 +547,139 @@ function Perfil({ usuario: usuarioProp, onAtualizarUsuario, onLogout }) {
                 <span style={{ fontSize: "12px", color: "var(--text-light)" }}>Resíduos Destinados</span>
               </div>
             </div>
+          </div>
+
+          {/* Seção Meus materiais publicados */}
+          <div style={{ background: "white", padding: "25px", borderRadius: "14px", border: "1px solid var(--border)", marginTop: "20px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "8px" }}>
+              <h3 style={{ margin: 0 }}>📦 Meus materiais publicados</h3>
+              <span style={{ fontSize: "13px", color: "var(--text-light)" }}>
+                {meusMateriais.length} {meusMateriais.length === 1 ? "publicação" : "publicações"}
+              </span>
+            </div>
+
+            {carregandoMateriais ? (
+              <p style={{ fontSize: "14px", color: "var(--text-light)", margin: 0 }}>
+                Carregando suas publicações...
+              </p>
+            ) : meusMateriais.length === 0 ? (
+              <div style={{ background: "#f8faf9", border: "1px dashed var(--border)", borderRadius: "12px", padding: "24px", textAlign: "center" }}>
+                <p style={{ margin: 0, fontSize: "14px", color: "var(--text-light)" }}>
+                  Você ainda não publicou nenhum material reciclável.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: "14px" }}>
+                {meusMateriais.map((mat) => {
+                  const fotoUrl = mat.imagem ? getImageUrl(mat.imagem) : null;
+                  const statusLabel =
+                    mat.status === "reservado"
+                      ? "Reservado"
+                      : mat.status === "concluido"
+                      ? "Coletado"
+                      : "Disponível";
+
+                  return (
+                    <div
+                      key={mat.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "16px",
+                        padding: "14px",
+                        borderRadius: "12px",
+                        border: "1px solid var(--border)",
+                        background: "#ffffff",
+                        flexWrap: "wrap"
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "14px", flex: "1 1 260px", minWidth: 0 }}>
+                        <div
+                          style={{
+                            width: "76px",
+                            height: "76px",
+                            borderRadius: "10px",
+                            background: "#f4f7f5",
+                            overflow: "hidden",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0
+                          }}
+                        >
+                          {fotoUrl ? (
+                            <img
+                              src={fotoUrl}
+                              alt={mat.titulo || mat.material}
+                              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                            />
+                          ) : (
+                            <span style={{ fontSize: "28px" }}>♻️</span>
+                          )}
+                        </div>
+
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+                            <span className="badge" style={{ fontSize: "11px" }}>{mat.categoria}</span>
+                            <span
+                              className="status"
+                              style={{
+                                fontSize: "11px",
+                                background:
+                                  mat.status === "reservado"
+                                    ? "#fff8e1"
+                                    : mat.status === "concluido"
+                                    ? "#ede7f6"
+                                    : undefined,
+                                color:
+                                  mat.status === "reservado"
+                                    ? "#f57f17"
+                                    : mat.status === "concluido"
+                                    ? "#512da8"
+                                    : undefined
+                              }}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+
+                          <strong style={{ display: "block", fontSize: "15px", color: "var(--text)", marginBottom: "4px" }}>
+                            {mat.titulo || mat.material}
+                          </strong>
+
+                          <div style={{ fontSize: "13px", color: "var(--text-light)", display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                            <span>Quantidade: <strong>{mat.quantidade}</strong></span>
+                            <span>Conservação: <strong>{mat.estado || "Bom"}</strong></span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", gap: "8px", alignItems: "center", flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          style={{ padding: "8px 14px", fontSize: "13px" }}
+                          onClick={() => onEditarMaterial && onEditarMaterial(mat)}
+                          disabled={excluindoMaterialId === mat.id}
+                        >
+                          ✏️ Editar
+                        </button>
+                        <button
+                          type="button"
+                          className="danger-small"
+                          style={{ padding: "8px 14px", fontSize: "13px" }}
+                          onClick={() => excluirMinhaPublicacao(mat)}
+                          disabled={excluindoMaterialId === mat.id}
+                        >
+                          {excluindoMaterialId === mat.id ? "Excluindo..." : "🗑️ Excluir"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div style={{ background: "white", padding: "25px", borderRadius: "14px", border: "1px solid var(--border)", marginTop: "30px" }}>

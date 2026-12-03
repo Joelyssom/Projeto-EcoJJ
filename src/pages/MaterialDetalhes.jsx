@@ -23,9 +23,12 @@ function MaterialDetalhes({
       (usuarioLogado.id === material.usuario_id ||
         usuarioLogado.nome === material.usuario)
   );
+  const podeVerificarInteresse = Boolean(
+    material?.id && usuarioLogado?.id && !isDono
+  );
 
   useEffect(() => {
-    if (!material?.id || !usuarioLogado?.id || isDono) {
+    if (!podeVerificarInteresse) {
       return;
     }
 
@@ -49,7 +52,7 @@ function MaterialDetalhes({
     return () => {
       ativo = false;
     };
-  }, [material?.id, usuarioLogado?.id, isDono]);
+  }, [material?.id, podeVerificarInteresse]);
 
   if (!material) return null;
 
@@ -62,7 +65,9 @@ function MaterialDetalhes({
     : null;
 
   const botaoInteresseDesabilitado =
-    interesseEnviado || verificandoInteresse || material.status !== "disponivel";
+    interesseEnviado ||
+    (podeVerificarInteresse && verificandoInteresse) ||
+    material.status !== "disponivel";
 
   async function confirmarInteresse() {
     if (enviando || interesseEnviado) return;
@@ -72,8 +77,13 @@ function MaterialDetalhes({
         await onInteresse(material, propostaColeta);
       }
       setInteresseEnviado(true);
+      setPropostaColeta("");
       setMostrarModalInteresse(false);
-    } catch {
+    } catch (err) {
+      if (err?.status === 409) {
+        setInteresseEnviado(true);
+        setMostrarModalInteresse(false);
+      }
       // Erro notificado pelo sistema de notificações; mantém botão habilitado para nova tentativa
     } finally {
       setEnviando(false);

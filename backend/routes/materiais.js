@@ -48,6 +48,16 @@ const CATEGORIAS_VALIDAS = [
 
 const ESTADOS_VALIDOS = ["Bom", "Regular", "Usado"];
 
+function normalizarOpcaoValida(valor, opcoesValidas) {
+  if (typeof valor !== "string") return "";
+  const limpo = valor.trim().normalize("NFC");
+  if (!limpo) return "";
+  const encontrado = opcoesValidas.find(
+    (op) => op.localeCompare(limpo, "pt-BR", { sensitivity: "base" }) === 0
+  );
+  return encontrado || "";
+}
+
 async function formatarMaterial(item) {
   const [imagens] = await pool.execute(
     `SELECT id, caminho, principal
@@ -356,14 +366,17 @@ router.post("/", autenticarToken, receberImagens, async (req, res) => {
   }
 });
 
-// 5. Atualizar anúncio próprio
-router.put("/:id", autenticarToken, async (req, res) => {
+// 5. Atualizar anúncio próprio (com suporte opcional a nova imagem via multipart/form-data)
+router.put("/:id", autenticarToken, receberImagens, async (req, res) => {
   try {
-    const { id } = req.params;
+    const materialId = Number(req.params.id);
+    if (!Number.isInteger(materialId) || materialId <= 0) {
+      return res.status(400).json({ erro: "ID do material inválido." });
+    }
 
     const [registros] = await pool.execute(
       "SELECT * FROM materiais WHERE id = ? LIMIT 1",
-      [id]
+      [materialId]
     );
 
     const materialExistente = registros[0];
@@ -380,51 +393,200 @@ router.put("/:id", autenticarToken, async (req, res) => {
 
     const {
       titulo,
+      material,
       categoria,
       quantidade,
       estado,
       descricao,
       localizacao,
       forma_coleta,
+      coleta,
       status,
       latitude,
       longitude,
-    } = req.body;
+    } = req.body || {};
 
-    await pool.execute(
-      `UPDATE materiais SET
-        titulo = COALESCE(?, titulo),
-        categoria = COALESCE(?, categoria),
-        quantidade = COALESCE(?, quantidade),
-        estado = COALESCE(?, estado),
-        descricao = COALESCE(?, descricao),
-        localizacao = COALESCE(?, localizacao),
-        forma_coleta = COALESCE(?, forma_coleta),
-        status = COALESCE(?, status),
-        latitude = COALESCE(?, latitude),
-        longitude = COALESCE(?, longitude)
-       WHERE id = ?`,
-      [
-        titulo ? titulo.trim() : null,
-        categoria ? categoria.trim() : null,
-        quantidade ? quantidade.trim() : null,
-        estado ? estado.trim() : null,
-        typeof descricao === "string" ? descricao.trim() : null,
-        localizacao ? localizacao.trim() : null,
-        forma_coleta ? forma_coleta.trim() : null,
-        status ? status.trim() : null,
-        latitude !== undefined && latitude !== "" ? Number(latitude) : null,
-        longitude !== undefined && longitude !== "" ? Number(longitude) : null,
-        id,
-      ]
-    );
+    const tituloBruto = titulo !== undefined ? titulo : material;
+    const tituloFinal =
+      tituloBruto !== undefined
+        ? typeof tituloBruto === "string"
+          ? tituloBruto.trim()
+          : ""
+        : null;
+    if (tituloFinal !== null && !tituloFinal) {
+      return res.status(400).json({ erro: "O nome do material é obrigatório." });
+    }
+
+    const categoriaFinal =
+      categoria !== undefined
+        ? normalizarOpcaoValida(categoria, CATEGORIAS_VALIDAS)
+        : null;
+    if (categoriaFinal !== null && !categoriaFinal) {
+      return res.status(400).json({
+        erro: "Selecione uma categoria válida para o material.",
+      });
+    }
+
+    const quantidadeFinal =
+      quantidade !== undefined
+        ? typeof quantidade === "string"
+          ? quantidade.trim()
+          : quantidade !== null
+          ? String(quantidade).trim()
+          : ""
+        : null;
+    if (quantidadeFinal !== null && !quantidadeFinal) {
+      return res.status(400).json({
+        erro: "A quantidade aproximada é obrigatória.",
+      });
+    }
+
+    const estadoFinal =
+      estado !== undefined
+        ? normalizarOpcaoValida(estado, ESTADOS_VALIDOS)
+        : null;
+    if (estadoFinal !== null && !estadoFinal) {
+      return res.status(400).json({
+        erro: "O estado de conservação é obrigatório.",
+      });
+    }
+
+    const coletaBruta = forma_coleta !== undefined ? forma_coleta : coleta;
+    const coletaFinal =
+      coletaBruta !== undefined
+        ? typeof coletaBruta === "string"
+          ? coletaBruta.trim()
+          : ""
+        : null;
+    if (coletaFinal !== null && !coletaFinal) {
+      return res.status(400).json({
+        erro: "A forma de coleta ou entrega é obrigatória.",
+      });
+    }
+
+    let latFinal = null;
+    let lngFinal = null;
+    const temLatitude =
+      latitude !== undefined && latitude !== null && String(latitude).trim() !== "";
+    const temLongitude =
+      longitude !== undefined && longitude !== null && String(longitude).trim() !== "";
+
+    if (temLatitude || temLongitude) {
+      if (!temLatitude || !temLongitude) {
+        return res.status(400).json({ erro: "Latitude ou longitude inválida." });
+      }
+      latFinal = Number(latitude);
+      lngFinal = Number(longitude);
+      if (
+        !Number.isFinite(latFinal) ||
+        !Number.isFinite(lngFinal) ||
+        latFinal < -90 ||
+        latFinal > 90 ||
+        lngFinal < -180 ||
+        lngFinal > 180 ||
+        (latFinal === 0 && lngFinal === 0)
+      ) {
+        return res.status(400).json({ erro: "Latitude ou longitude inválida." });
+      }
+    }
+
+    const localizacaoFinal =
+      localizacao !== undefined
+        ? typeof localizacao === "string"
+          ? localizacao.trim()
+          : ""
+        : null;
+    if (localizacaoFinal !== null && !localizacaoFinal) {
+      return res.status(400).json({
+        erro: "O endereço da localização selecionada é obrigatório.",
+      });
+    }
+
+    const arquivos = Array.isArray(req.files)
+      ? req.files.filter((file) => file && file.buffer && file.buffer.length > 0)
+      : [];
+
+    const urlsEnviadas = [];
+    if (arquivos.length > 0) {
+      try {
+        for (const file of arquivos) {
+          const uploadResult = await uploadBufferHandler(file.buffer);
+          urlsEnviadas.push(uploadResult.secure_url);
+        }
+      } catch (uploadError) {
+        console.error("Erro no upload de imagem ao atualizar material:", {
+          id: materialId,
+          usuarioId: req.usuario?.id,
+          message: uploadError?.message,
+          stack: uploadError?.stack,
+        });
+        return res.status(502).json({
+          erro: "Não foi possível enviar a nova imagem do material. Tente novamente ou salve mantendo a foto atual.",
+        });
+      }
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+
+      await connection.execute(
+        `UPDATE materiais SET
+          titulo = COALESCE(?, titulo),
+          categoria = COALESCE(?, categoria),
+          quantidade = COALESCE(?, quantidade),
+          estado = COALESCE(?, estado),
+          descricao = COALESCE(?, descricao),
+          localizacao = COALESCE(?, localizacao),
+          forma_coleta = COALESCE(?, forma_coleta),
+          status = COALESCE(?, status),
+          latitude = COALESCE(?, latitude),
+          longitude = COALESCE(?, longitude)
+         WHERE id = ?`,
+        [
+          tituloFinal,
+          categoriaFinal,
+          quantidadeFinal,
+          estadoFinal,
+          typeof descricao === "string" ? descricao.trim() : null,
+          localizacaoFinal,
+          coletaFinal,
+          typeof status === "string" && status.trim() ? status.trim() : null,
+          latFinal,
+          lngFinal,
+          materialId,
+        ]
+      );
+
+      // Só substitui as imagens se o usuário enviou novas; caso contrário preserva as atuais
+      if (urlsEnviadas.length > 0) {
+        await connection.execute(
+          "DELETE FROM material_imagens WHERE material_id = ?",
+          [materialId]
+        );
+        for (const [index, urlImagem] of urlsEnviadas.entries()) {
+          await connection.execute(
+            `INSERT INTO material_imagens (material_id, caminho, principal)
+             VALUES (?, ?, ?)`,
+            [materialId, urlImagem, index === 0 ? 1 : 0]
+          );
+        }
+      }
+
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
 
     const [atualizados] = await pool.execute(
       `SELECT m.*, u.nome AS usuario_nome, u.tipo AS usuario_tipo, u.foto AS usuario_foto
        FROM materiais m
        JOIN usuarios u ON m.usuario_id = u.id
        WHERE m.id = ?`,
-      [id]
+      [materialId]
     );
 
     return res.json({
@@ -432,7 +594,14 @@ router.put("/:id", autenticarToken, async (req, res) => {
       material: await formatarMaterial(atualizados[0]),
     });
   } catch (error) {
-    console.error("Erro ao atualizar material:", error);
+    console.error("Erro ao atualizar material:", {
+      id: req.params?.id,
+      usuarioId: req.usuario?.id,
+      message: error?.message,
+      code: error?.code,
+      sqlMessage: error?.sqlMessage,
+      stack: error?.stack,
+    });
     return res.status(500).json({ erro: "Erro ao atualizar material." });
   }
 });

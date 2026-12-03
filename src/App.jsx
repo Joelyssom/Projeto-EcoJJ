@@ -42,6 +42,7 @@ function App() {
   });
 
   const [materialSelecionado, setMaterialSelecionado] = useState(null);
+  const [materialEmEdicao, setMaterialEmEdicao] = useState(null);
   const [chatMaterial, setChatMaterial] = useState(null);
   const [emailRecuperacao, setEmailRecuperacao] = useState("");
 
@@ -83,6 +84,9 @@ function App() {
     if (novaTela !== "detalhes") {
       sessionStorage.removeItem(DETALHES_STORAGE_KEY);
     }
+    if (novaTela !== "editar-material") {
+      setMaterialEmEdicao(null);
+    }
     setTela(novaTela);
   }
 
@@ -93,6 +97,7 @@ function App() {
 
     setUsuario(null);
     setMaterialSelecionado(null);
+    setMaterialEmEdicao(null);
     setChatMaterial(null);
     setTotalNaoLidas(0);
     setTela("login");
@@ -195,6 +200,13 @@ function App() {
     carregarMateriais();
     navegarPara("dashboard");
     notificar.sucesso("Material publicado com sucesso!");
+  }
+
+  function handleMaterialEditado() {
+    carregarMateriais();
+    setMaterialEmEdicao(null);
+    navegarPara("perfil");
+    notificar.sucesso("Material atualizado com sucesso!");
   }
 
   async function excluirMaterial(id) {
@@ -391,6 +403,15 @@ function App() {
           <Publicar onPublicar={handleMaterialPublicado} />
         )}
 
+        {tela === "editar-material" && Publicar && materialEmEdicao && (
+          <Publicar
+            key={materialEmEdicao.id}
+            materialParaEditar={materialEmEdicao}
+            onPublicar={handleMaterialEditado}
+            onCancelarEdicao={() => navegarPara("perfil")}
+          />
+        )}
+
         {tela === "detalhes" && (
           <MaterialDetalhes
             key={materialSelecionado?.id}
@@ -426,6 +447,11 @@ function App() {
             usuario={usuario}
             onAtualizarUsuario={handleAtualizarUsuario}
             onLogout={fazerLogout}
+            onEditarMaterial={(material) => {
+              setMaterialEmEdicao(material);
+              navegarPara("editar-material");
+            }}
+            onMateriaisAtualizados={carregarMateriais}
           />
         )}
       </main>

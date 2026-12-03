@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import L from "leaflet";
 import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import api from "../services/api";
+import api, { getImageUrl } from "../services/api";
 import { useNotificacao } from "../context/notificacaoContext";
 import { coordenadaValida, mensagemAmigavel } from "../utils/validacao";
 
@@ -62,28 +62,47 @@ const DICAS_RECICLAGEM = {
   "Outros": "Dica EcoJJ: Certifique-se de que o material está limpo e acondicionado de forma segura para facilitar a recolha."
 };
 
-function Publicar({ onPublicar }) {
+function Publicar({ onPublicar, materialParaEditar = null, onCancelarEdicao = null }) {
   const { notificar } = useNotificacao();
+  const modoEdicao = Boolean(materialParaEditar?.id);
+
+  const posicaoInicial =
+    materialParaEditar &&
+    coordenadaValida([
+      Number(materialParaEditar.latitude),
+      Number(materialParaEditar.longitude),
+    ])
+      ? [Number(materialParaEditar.latitude), Number(materialParaEditar.longitude)]
+      : null;
 
   const [imagem, setImagem] = useState(null);
-  const [imagemPreview, setImagemPreview] = useState(null);
+  const [imagemPreview, setImagemPreview] = useState(() =>
+    materialParaEditar?.imagem ? getImageUrl(materialParaEditar.imagem) : null
+  );
 
   const [identificandoIA, setIdentificandoIA] = useState(false);
   const [iaMensagem, setIaMensagem] = useState(null);
   const [iaResultado, setIaResultado] = useState(null);
 
-  const [material, setMaterial] = useState("");
-  const [categoria, setCategoria] = useState("");
-  const [quantidade, setQuantidade] = useState("");
-  const [estado, setEstado] = useState("");
-  const [descricao, setDescricao] = useState("");
+  const [material, setMaterial] = useState(
+    materialParaEditar?.titulo || materialParaEditar?.material || ""
+  );
+  const [categoria, setCategoria] = useState(materialParaEditar?.categoria || "");
+  const [quantidade, setQuantidade] = useState(materialParaEditar?.quantidade || "");
+  const [estado, setEstado] = useState(materialParaEditar?.estado || "");
+  const [descricao, setDescricao] = useState(materialParaEditar?.descricao || "");
 
-  // Nenhuma localização pré-selecionada; usuário escolhe manualmente no mapa ou via GPS
-  const [posicaoSelecionada, setPosicaoSelecionada] = useState(null);
-  const [enderecoLegivel, setEnderecoLegivel] = useState("");
+  // Em edição, preserva a localização salva até o usuário mover o pino ou usar GPS
+  const [posicaoSelecionada, setPosicaoSelecionada] = useState(posicaoInicial);
+  const [enderecoLegivel, setEnderecoLegivel] = useState(
+    materialParaEditar?.localizacao || ""
+  );
   const [buscandoEndereco, setBuscandoEndereco] = useState(false);
+  const deveBuscarEnderecoRef = useRef(false);
 
-  const [coleta, setColeta] = useState("");
+  const [coleta, setColeta] = useState(
+    materialParaEditar?.forma_coleta || materialParaEditar?.coleta || ""
+  );
 
   const [enviando, setEnviando] = useState(false);
   const [erros, setErros] = useState({});
@@ -100,15 +119,16 @@ function Publicar({ onPublicar }) {
   const selecionarPosicao = useCallback(
     (novaPosicao) => {
       if (!coordenadaValida(novaPosicao)) return;
+      deveBuscarEnderecoRef.current = true;
       setPosicaoSelecionada(novaPosicao);
       limparErroCampo("localizacao");
     },
     [limparErroCampo]
   );
 
-  // Sempre que a posição no mapa mudar, busca o nome do endereço correspondente
+  // Sempre que a posição no mapa mudar por ação do usuário, busca o endereço correspondente
   useEffect(() => {
-    if (!coordenadaValida(posicaoSelecionada)) {
+    if (!coordenadaValida(posicaoSelecionada) || !deveBuscarEnderecoRef.current) {
       return;
     }
 
@@ -279,7 +299,7 @@ function Publicar({ onPublicar }) {
   function validarFormulario() {
     const novosErros = {};
 
-    if (!imagem) {
+    if (!imagem && (!modoEdicao || !imagemPreview)) {
       novosErros.imagem = "Envie uma fotografia do material.";
     }
     if (!material.trim()) {
@@ -320,26 +340,48 @@ function Publicar({ onPublicar }) {
       enderecoLegivel.trim() ||
       `Lat: ${posicaoSelecionada[0].toFixed(4)}, Lng: ${posicaoSelecionada[1].toFixed(4)}`;
 
-    const formData = new FormData();
-    formData.append("titulo", material.trim());
-    formData.append("categoria", categoria.trim());
-    formData.append("quantidade", quantidade.trim());
-    formData.append("estado", estado.trim());
-    formData.append("descricao", descricao.trim());
-    formData.append("localizacao", enderecoFinal);
-    formData.append("forma_coleta", coleta.trim());
-    formData.append("latitude", posicaoSelecionada[0].toString());
-    formData.append("longitude", posicaoSelecionada[1].toString());
-    formData.append("imagens", imagem);
+    const dadosTexto = {
+      titulo: material.trim(),
+      categoria: categoria.trim(),
+      quantidade: quantidade.trim(),
+      estado: estado.trim(),
+      descricao: descricao.trim(),
+      localizacao: enderecoFinal,
+      forma_coleta: coleta.trim(),
+      latitude: posicaoSelecionada[0].toString(),
+      longitude: posicaoSelecionada[1].toString(),
+    };
 
     try {
-      const resposta = await api.upload("/materiais", formData);
+      let resposta;
+      if (modoEdicao && !imagem) {
+        // Sem troca de foto: envia JSON para evitar overhead/dependência de multipart
+        resposta = await api.put(`/materiais/${materialParaEditar.id}`, dadosTexto);
+      } else {
+        const formData = new FormData();
+        Object.entries(dadosTexto).forEach(([chave, valor]) => {
+          formData.append(chave, valor);
+        });
+        if (imagem) {
+          formData.append("imagens", imagem);
+        }
+
+        resposta = modoEdicao
+          ? await api.put(`/materiais/${materialParaEditar.id}`, formData)
+          : await api.upload("/materiais", formData);
+      }
+
       if (onPublicar) {
         onPublicar(resposta.material);
       }
     } catch (err) {
       notificar.erro(
-        mensagemAmigavel(err, "Não foi possível publicar o material.")
+        mensagemAmigavel(
+          err,
+          modoEdicao
+            ? "Não foi possível atualizar o material."
+            : "Não foi possível publicar o material."
+        )
       );
     } finally {
       setEnviando(false);
@@ -348,13 +390,23 @@ function Publicar({ onPublicar }) {
 
   return (
     <div className="page-container">
-      <div className="page-title">
-        <span className="badge">♻️ Nova publicação</span>
+      {modoEdicao && onCancelarEdicao && (
+        <button type="button" className="back-button" onClick={onCancelarEdicao}>
+          ← Voltar para o perfil
+        </button>
+      )}
 
-        <h1>Publique um material</h1>
+      <div className="page-title">
+        <span className="badge">
+          {modoEdicao ? "✏️ Editar publicação" : "♻️ Nova publicação"}
+        </span>
+
+        <h1>{modoEdicao ? "Editar material" : "Publique um material"}</h1>
 
         <p>
-          Disponibilize materiais recicláveis com localização precisa no mapa.
+          {modoEdicao
+            ? "Atualize as informações, localização ou foto do seu anúncio."
+            : "Disponibilize materiais recicláveis com localização precisa no mapa."}
         </p>
       </div>
 
@@ -377,7 +429,7 @@ function Publicar({ onPublicar }) {
                   }}
                 />
                 <div>
-                  <strong>{imagem.name}</strong>
+                  <strong>{imagem ? imagem.name : "Imagem atual do anúncio"}</strong>
                   <br />
                   <label
                     className="secondary-button"
@@ -908,14 +960,33 @@ function Publicar({ onPublicar }) {
               <span className="field-error-text">{erros.coleta}</span>
             )}
 
-            <button
-              type="submit"
-              className="primary-button full-button"
-              disabled={enviando}
-              style={{ marginTop: "20px" }}
-            >
-              {enviando ? "Publicando..." : "Publicar material"}
-            </button>
+            <div style={{ display: "flex", gap: "10px", marginTop: "20px" }}>
+              {modoEdicao && onCancelarEdicao && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ flex: 1 }}
+                  onClick={onCancelarEdicao}
+                  disabled={enviando}
+                >
+                  Cancelar
+                </button>
+              )}
+              <button
+                type="submit"
+                className="primary-button full-button"
+                disabled={enviando}
+                style={{ flex: 1, marginTop: 0 }}
+              >
+                {enviando
+                  ? modoEdicao
+                    ? "Salvando..."
+                    : "Publicando..."
+                  : modoEdicao
+                  ? "Salvar alterações"
+                  : "Publicar material"}
+              </button>
+            </div>
           </form>
         </section>
       </div>

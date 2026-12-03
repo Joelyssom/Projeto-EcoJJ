@@ -301,6 +301,39 @@ describe("Interesses e Negociações", () => {
 });
 
 describe("Chat e Mensagens Persistentes", () => {
+  before(async () => {
+    // Cria um novo anúncio e interesse ativo para garantir conversa disponível no chat
+    const chatMatForm = new FormData();
+    chatMatForm.append("titulo", "Papelão para Chat");
+    chatMatForm.append("categoria", "Papel");
+    chatMatForm.append("quantidade", "15 kg");
+    chatMatForm.append("estado", "Bom");
+    chatMatForm.append("forma_coleta", "Retirada no local");
+    chatMatForm.append("localizacao", "Tambaú, João Pessoa - PB");
+    chatMatForm.append("latitude", "-7.115");
+    chatMatForm.append("longitude", "-34.823");
+    chatMatForm.append("imagens", new Blob([validJpegBuffer], { type: "image/jpeg" }), "papelao.jpg");
+
+    const matRes = await fetch(`${baseUrl}/api/materiais`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenDoador}` },
+      body: chatMatForm
+    });
+    const chatMaterialId = (await matRes.json()).material.id;
+
+    await fetch(`${baseUrl}/api/interesses`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({
+        material_id: chatMaterialId,
+        proposta_coleta: "Posso buscar hoje à tarde"
+      })
+    });
+  });
+
   test("Recupera conversas vinculadas ao usuário autenticado", async () => {
     const res = await fetch(`${baseUrl}/api/chat/conversas`, {
       headers: { Authorization: `Bearer ${tokenDoador}` }
@@ -352,7 +385,7 @@ describe("Perfil, Estatísticas Reais e LGPD", () => {
     const data = await res.json();
     assert.ok(data.usuario);
     assert.ok(data.estatisticas);
-    assert.equal(data.estatisticas.publicacoes, 1);
+    assert.equal(data.estatisticas.publicacoes, 2);
     assert.equal(data.estatisticas.coletas, 1);
   });
 
