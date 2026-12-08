@@ -9,6 +9,7 @@ const router = express.Router();
 const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
 const upload = require("../middleware/uploadMiddleware");
+const chatRoutes = require("./chat");
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -528,6 +529,11 @@ router.get("/:id/publico", autenticarToken, async (req, res) => {
     );
 
     const media = avaliacoes[0].media;
+    const bloqueio = await chatRoutes.obterStatusBloqueio(
+      pool,
+      req.usuario.id,
+      usuarioId
+    );
 
     return res.json({
       usuario: usuarioPublico,
@@ -536,7 +542,8 @@ router.get("/:id/publico", autenticarToken, async (req, res) => {
         coletas: Number(coletas[0].total),
         avaliacao: media !== null ? Number(media) : 5.0
       },
-      materiais
+      materiais,
+      bloqueio
     });
   } catch (error) {
     console.error("Erro ao buscar perfil público:", error);

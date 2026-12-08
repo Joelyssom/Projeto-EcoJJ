@@ -28,6 +28,32 @@ function formatarMensagem(msg, usuarioId) {
   };
 }
 
+// Verifica o status de bloqueio entre dois usuários
+async function obterStatusBloqueio(executor, usuarioA, usuarioB) {
+  const a = Number(usuarioA);
+  const b = Number(usuarioB);
+  if (!a || !b || a === b) {
+    return { bloqueado: false, eu_bloqueei: false, bloqueado_por_outro: false };
+  }
+
+  const [rows] = await executor.execute(
+    `SELECT bloqueador_id, bloqueado_id
+     FROM usuarios_bloqueados
+     WHERE (bloqueador_id = ? AND bloqueado_id = ?)
+        OR (bloqueador_id = ? AND bloqueado_id = ?)`,
+    [a, b, b, a]
+  );
+
+  const euBloqueei = rows.some((r) => Number(r.bloqueador_id) === a);
+  const bloqueadoPorOutro = rows.some((r) => Number(r.bloqueador_id) === b);
+
+  return {
+    bloqueado: euBloqueei || bloqueadoPorOutro,
+    eu_bloqueei: euBloqueei,
+    bloqueado_por_outro: bloqueadoPorOutro
+  };
+}
+
 // 1. Listar conversas do usuário
 router.get("/conversas", autenticarToken, async (req, res) => {
   try {
@@ -103,15 +129,36 @@ router.get("/conversas", autenticarToken, async (req, res) => {
               SELECT 1 FROM mensagens_ocultas mo
               WHERE mo.mensagem_id = mensagens.id AND mo.usuario_id = ?
             )
-        ) AS nao_lidas
+        ) AS nao_lidas,
+
+        EXISTS (
+          SELECT 1 FROM usuarios_bloqueados ub
+          WHERE ub.bloqueador_id = ?
+            AND ub.bloqueado_id = CASE
+              WHEN c.anunciante_id = ? THEN u_inter.id
+              ELSE u_anunc.id
+            END
+        ) AS eu_bloqueei,
+
+        EXISTS (
+          SELECT 1 FROM usuarios_bloqueados ub
+          WHERE ub.bloqueado_id = ?
+            AND ub.bloqueador_id = CASE
+              WHEN c.anunciante_id = ? THEN u_inter.id
+              ELSE u_anunc.id
+            END
+        ) AS bloqueado_por_outro
 
       FROM conversas c
       LEFT JOIN materiais m ON c.material_id = m.id
       JOIN usuarios u_anunc ON c.anunciante_id = u_anunc.id
       JOIN usuarios u_inter ON c.interessado_id = u_inter.id
 
-      WHERE c.anunciante_id = ?
-         OR c.interessado_id = ?
+      WHERE (c.anunciante_id = ? OR c.interessado_id = ?)
+        AND NOT EXISTS (
+          SELECT 1 FROM conversas_ocultas co
+          WHERE co.conversa_id = c.id AND co.usuario_id = ?
+        )
 
       ORDER BY
         COALESCE(ultima_mensagem_data, c.criadoEm) DESC,
@@ -128,26 +175,41 @@ router.get("/conversas", autenticarToken, async (req, res) => {
       usuarioId,
       usuarioId,
       usuarioId,
+      usuarioId,
+      usuarioId,
+      usuarioId,
+      usuarioId,
+      usuarioId,
       usuarioId
     ]);
 
     return res.json(
-      conversas.map((c) => ({
-        id: c.id,
-        material_id: c.material_id,
-        material: c.material_titulo || (c.material_id ? "Material" : "Conversa direta"),
-        material_quantidade: c.material_quantidade,
-        imagem: c.material_imagem || null,
-        outro_usuario: {
-          id: c.outro_usuario_id,
-          nome: c.outro_usuario_nome,
-          tipo: c.outro_usuario_tipo,
-          foto: c.outro_usuario_foto || null
-        },
-        ultima_mensagem: c.ultima_mensagem || "Conversa iniciada",
-        ultima_data: c.ultima_mensagem_data || c.criadoEm,
-        nao_lidas: Number(c.nao_lidas)
-      }))
+      conversas.map((c) => {
+        const euBloqueei = Boolean(c.eu_bloqueei);
+        const bloqueadoPorOutro = Boolean(c.bloqueado_por_outro);
+
+        return {
+          id: c.id,
+          material_id: c.material_id,
+          material: c.material_titulo || (c.material_id ? "Material" : "Conversa direta"),
+          material_quantidade: c.material_quantidade,
+          imagem: c.material_imagem || null,
+          outro_usuario: {
+            id: c.outro_usuario_id,
+            nome: c.outro_usuario_nome,
+            tipo: c.outro_usuario_tipo,
+            foto: c.outro_usuario_foto || null
+          },
+          bloqueio: {
+            bloqueado: euBloqueei || bloqueadoPorOutro,
+            eu_bloqueei: euBloqueei,
+            bloqueado_por_outro: bloqueadoPorOutro
+          },
+          ultima_mensagem: c.ultima_mensagem || "Conversa iniciada",
+          ultima_data: c.ultima_mensagem_data || c.criadoEm,
+          nao_lidas: Number(c.nao_lidas)
+        };
+      })
     );
   } catch (error) {
     console.error("Erro ao listar conversas:", error);
@@ -187,6 +249,20 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
         return res.status(404).json({ erro: "Usuário destinatário não encontrado." });
       }
 
+      const statusBloqueio = await obterStatusBloqueio(connection, usuarioId, destinatarioId);
+      if (statusBloqueio.eu_bloqueei) {
+        await connection.rollback();
+        return res.status(403).json({
+          erro: "Você bloqueou este usuário. Desbloqueie para iniciar uma conversa."
+        });
+      }
+      if (statusBloqueio.bloqueado_por_outro) {
+        await connection.rollback();
+        return res.status(403).json({
+          erro: "Não é possível iniciar uma conversa com este usuário."
+        });
+      }
+
       const [conversasExistentes] = await connection.execute(
         `SELECT id
          FROM conversas
@@ -203,6 +279,10 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
       let conversaId;
       if (conversasExistentes.length > 0) {
         conversaId = conversasExistentes[0].id;
+        await connection.execute(
+          `DELETE FROM conversas_ocultas WHERE conversa_id = ? AND usuario_id = ?`,
+          [conversaId, usuarioId]
+        );
       } else {
         const [resultado] = await connection.execute(
           `INSERT INTO conversas (material_id, anunciante_id, interessado_id) VALUES (NULL, ?, ?)`,
@@ -248,6 +328,20 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
       return res.status(400).json({ erro: "Você não pode abrir conversa sobre seu próprio anúncio." });
     }
 
+    const statusBloqueio = await obterStatusBloqueio(connection, usuarioId, material.usuario_id);
+    if (statusBloqueio.eu_bloqueei) {
+      await connection.rollback();
+      return res.status(403).json({
+        erro: "Você bloqueou este usuário. Desbloqueie para iniciar uma conversa."
+      });
+    }
+    if (statusBloqueio.bloqueado_por_outro) {
+      await connection.rollback();
+      return res.status(403).json({
+        erro: "Não é possível iniciar uma conversa com este usuário."
+      });
+    }
+
     const [conversas] = await connection.execute(
       `SELECT id FROM conversas WHERE material_id = ? AND anunciante_id = ? AND interessado_id = ? ORDER BY id ASC LIMIT 1`,
       [materialId, material.usuario_id, usuarioId]
@@ -256,6 +350,10 @@ router.post("/iniciar", autenticarToken, async (req, res) => {
     let conversaId;
     if (conversas.length > 0) {
       conversaId = conversas[0].id;
+      await connection.execute(
+        `DELETE FROM conversas_ocultas WHERE conversa_id = ? AND usuario_id = ?`,
+        [conversaId, usuarioId]
+      );
     } else {
       const [resultado] = await connection.execute(
         `INSERT INTO conversas (material_id, anunciante_id, interessado_id) VALUES (?, ?, ?)`,
@@ -350,9 +448,31 @@ router.post("/conversas/:id/mensagens", autenticarToken, async (req, res) => {
       return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
     }
 
+    const outroUsuarioId =
+      Number(conversa.anunciante_id) === usuarioId
+        ? Number(conversa.interessado_id)
+        : Number(conversa.anunciante_id);
+
+    const statusBloqueio = await obterStatusBloqueio(pool, usuarioId, outroUsuarioId);
+    if (statusBloqueio.eu_bloqueei) {
+      return res.status(403).json({
+        erro: "Você bloqueou este usuário. Desbloqueie para enviar mensagens."
+      });
+    }
+    if (statusBloqueio.bloqueado_por_outro) {
+      return res.status(403).json({
+        erro: "Você não pode enviar mensagens para este usuário."
+      });
+    }
+
     const [resultado] = await pool.execute(
       `INSERT INTO mensagens (conversa_id, remetente_id, texto) VALUES (?, ?, ?)`,
       [conversaId, usuarioId, mensagemFinal]
+    );
+
+    await pool.execute(
+      `DELETE FROM conversas_ocultas WHERE conversa_id = ? AND usuario_id IN (?, ?)`,
+      [conversaId, usuarioId, outroUsuarioId]
     );
 
     const [mensagens] = await pool.execute(
@@ -537,5 +657,141 @@ router.delete("/mensagens/:id/para-mim", autenticarToken, async (req, res) => {
     return res.status(500).json({ erro: "Erro ao excluir mensagem." });
   }
 });
+
+// 8. Excluir (ocultar) conversa da lista do usuário autenticado
+router.delete("/conversas/:id", autenticarToken, async (req, res) => {
+  try {
+    const conversaId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
+
+    if (!Number.isInteger(conversaId) || conversaId <= 0) {
+      return res.status(400).json({ erro: "ID da conversa inválido." });
+    }
+
+    const [conversas] = await pool.execute("SELECT * FROM conversas WHERE id = ?", [conversaId]);
+    if (conversas.length === 0) {
+      return res.status(404).json({ erro: "Conversa não encontrada." });
+    }
+
+    const conversa = conversas[0];
+    if (Number(conversa.anunciante_id) !== usuarioId && Number(conversa.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    const [jaOculta] = await pool.execute(
+      `SELECT id FROM conversas_ocultas WHERE conversa_id = ? AND usuario_id = ?`,
+      [conversaId, usuarioId]
+    );
+
+    if (jaOculta.length === 0) {
+      await pool.execute(
+        `INSERT INTO conversas_ocultas (conversa_id, usuario_id) VALUES (?, ?)`,
+        [conversaId, usuarioId]
+      );
+    }
+
+    return res.json({
+      mensagem: "Conversa excluída da sua lista.",
+      id: conversaId
+    });
+  } catch (error) {
+    console.error("Erro ao excluir conversa:", error);
+    return res.status(500).json({ erro: "Erro ao excluir conversa." });
+  }
+});
+
+// 9. Listar usuários bloqueados pelo usuário autenticado
+router.get("/bloqueios", autenticarToken, async (req, res) => {
+  try {
+    const usuarioId = Number(req.usuario.id);
+    const [bloqueios] = await pool.execute(
+      `SELECT ub.id, ub.bloqueado_id, ub.criadoEm, u.nome, u.tipo, u.foto
+       FROM usuarios_bloqueados ub
+       JOIN usuarios u ON ub.bloqueado_id = u.id
+       WHERE ub.bloqueador_id = ?
+       ORDER BY ub.criadoEm DESC, ub.id DESC`,
+      [usuarioId]
+    );
+
+    return res.json(bloqueios);
+  } catch (error) {
+    console.error("Erro ao listar bloqueios:", error);
+    return res.status(500).json({ erro: "Erro ao consultar usuários bloqueados." });
+  }
+});
+
+// 10. Bloquear um usuário
+router.post("/bloqueios", autenticarToken, async (req, res) => {
+  try {
+    const usuarioId = Number(req.usuario.id);
+    const bloqueadoId = Number(req.body?.usuario_id);
+
+    if (!Number.isInteger(bloqueadoId) || bloqueadoId <= 0) {
+      return res.status(400).json({ erro: "ID do usuário inválido." });
+    }
+
+    if (bloqueadoId === usuarioId) {
+      return res.status(400).json({ erro: "Você não pode bloquear a si mesmo." });
+    }
+
+    const [usuarios] = await pool.execute("SELECT id FROM usuarios WHERE id = ?", [bloqueadoId]);
+    if (usuarios.length === 0) {
+      return res.status(404).json({ erro: "Usuário não encontrado." });
+    }
+
+    const [existente] = await pool.execute(
+      `SELECT id FROM usuarios_bloqueados WHERE bloqueador_id = ? AND bloqueado_id = ?`,
+      [usuarioId, bloqueadoId]
+    );
+
+    if (existente.length > 0) {
+      return res.status(409).json({ erro: "Este usuário já está bloqueado." });
+    }
+
+    await pool.execute(
+      `INSERT INTO usuarios_bloqueados (bloqueador_id, bloqueado_id) VALUES (?, ?)`,
+      [usuarioId, bloqueadoId]
+    );
+
+    return res.status(201).json({
+      mensagem: "Usuário bloqueado com sucesso.",
+      bloqueado_id: bloqueadoId
+    });
+  } catch (error) {
+    console.error("Erro ao bloquear usuário:", error);
+    return res.status(500).json({ erro: "Erro ao bloquear usuário." });
+  }
+});
+
+// 11. Desbloquear um usuário
+router.delete("/bloqueios/:usuarioId", autenticarToken, async (req, res) => {
+  try {
+    const usuarioId = Number(req.usuario.id);
+    const bloqueadoId = Number(req.params.usuarioId);
+
+    if (!Number.isInteger(bloqueadoId) || bloqueadoId <= 0) {
+      return res.status(400).json({ erro: "ID do usuário inválido." });
+    }
+
+    const [resultado] = await pool.execute(
+      `DELETE FROM usuarios_bloqueados WHERE bloqueador_id = ? AND bloqueado_id = ?`,
+      [usuarioId, bloqueadoId]
+    );
+
+    if (resultado.affectedRows === 0) {
+      return res.status(404).json({ erro: "Bloqueio não encontrado." });
+    }
+
+    return res.json({
+      mensagem: "Usuário desbloqueado com sucesso.",
+      bloqueado_id: bloqueadoId
+    });
+  } catch (error) {
+    console.error("Erro ao desbloquear usuário:", error);
+    return res.status(500).json({ erro: "Erro ao desbloquear usuário." });
+  }
+});
+
+router.obterStatusBloqueio = obterStatusBloqueio;
 
 module.exports = router;

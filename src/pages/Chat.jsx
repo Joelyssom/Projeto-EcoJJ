@@ -39,6 +39,7 @@ function Chat({ material, onAbrirPerfil }) {
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
   const [menuAbertoId, setMenuAbertoId] = useState(null);
+  const [menuConversaAberto, setMenuConversaAberto] = useState(false);
   const [mensagemEditandoId, setMensagemEditandoId] = useState(null);
   const [textoEdicao, setTextoEdicao] = useState("");
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
@@ -98,7 +99,10 @@ function Chat({ material, onAbrirPerfil }) {
               setConversaAtiva(selecionada);
               setMostrarListaMobile(false);
             }
-          } catch {
+          } catch (err) {
+            notificar.erro(
+              mensagemAmigavel(err, "Não foi possível iniciar a conversa.")
+            );
             if (data.length > 0) {
               setConversaAtiva(data[0]);
               setMostrarListaMobile(true);
@@ -120,7 +124,7 @@ function Chat({ material, onAbrirPerfil }) {
     return () => {
       isMounted = false;
     };
-  }, [material]);
+  }, [material, notificar]);
 
   const carregarMensagens = useCallback(async (conversaId) => {
     if (!conversaId) return;
@@ -156,21 +160,37 @@ function Chat({ material, onAbrirPerfil }) {
   }, [mensagens]);
 
   useEffect(() => {
-    if (menuAbertoId === null) return;
+    if (menuAbertoId === null && !menuConversaAberto) return;
     function fecharMenu() {
       setMenuAbertoId(null);
+      setMenuConversaAberto(false);
     }
     document.addEventListener("click", fecharMenu);
     return () => document.removeEventListener("click", fecharMenu);
-  }, [menuAbertoId]);
+  }, [menuAbertoId, menuConversaAberto]);
+
+  const atualizarConversas = useCallback(async () => {
+    try {
+      const lista = await api.get("/chat/conversas");
+      setConversas(lista);
+      setConversaAtiva((atual) => {
+        if (!atual) return null;
+        const atualizada = lista.find((c) => c.id === atual.id);
+        return atualizada || atual;
+      });
+    } catch {
+      // Silencia erros de polling em segundo plano
+    }
+  }, []);
 
   useEffect(() => {
     if (!conversaAtiva) return;
     const interval = setInterval(() => {
       carregarMensagens(conversaAtiva.id);
+      atualizarConversas();
     }, 5000);
     return () => clearInterval(interval);
-  }, [conversaAtiva, carregarMensagens]);
+  }, [conversaAtiva, carregarMensagens, atualizarConversas]);
 
   async function enviarMensagem(e) {
     if (e) e.preventDefault();
@@ -214,11 +234,84 @@ function Chat({ material, onAbrirPerfil }) {
   function selecionarConversa(conversa) {
     setConversaAtiva(conversa);
     setMenuAbertoId(null);
+    setMenuConversaAberto(false);
     setMensagemEditandoId(null);
     setTextoEdicao("");
     prevMensagensLenRef.current = 0;
     if (isMobile) {
       setMostrarListaMobile(false);
+    }
+  }
+
+  async function bloquearUsuario(outroUsuario) {
+    setMenuConversaAberto(false);
+    if (!outroUsuario?.id) return;
+
+    const confirmado = await confirmar({
+      titulo: "Bloquear usuário",
+      mensagem: `Deseja bloquear ${outroUsuario.nome || "este usuário"}? A interação com este usuário será limitada: vocês não poderão enviar novas mensagens nem iniciar novas conversas enquanto o bloqueio estiver ativo. O histórico anterior será preservado.`,
+      textoConfirmar: "Bloquear",
+      textoCancelar: "Cancelar",
+      perigoso: true,
+    });
+    if (!confirmado) return;
+
+    try {
+      await api.post("/chat/bloqueios", { usuario_id: outroUsuario.id });
+      await atualizarConversas();
+      notificar.sucesso("Usuário bloqueado.");
+    } catch (error) {
+      notificar.erro(
+        mensagemAmigavel(error, "Não foi possível bloquear o usuário.")
+      );
+    }
+  }
+
+  async function desbloquearUsuario(outroUsuario) {
+    setMenuConversaAberto(false);
+    if (!outroUsuario?.id) return;
+
+    try {
+      await api.delete(`/chat/bloqueios/${outroUsuario.id}`);
+      await atualizarConversas();
+      notificar.sucesso("Usuário desbloqueado.");
+    } catch (error) {
+      notificar.erro(
+        mensagemAmigavel(error, "Não foi possível desbloquear o usuário.")
+      );
+    }
+  }
+
+  async function excluirConversa(conversa) {
+    setMenuConversaAberto(false);
+    if (!conversa?.id) return;
+
+    const confirmado = await confirmar({
+      titulo: "Excluir conversa",
+      mensagem:
+        "Esta conversa será removida da sua lista de conversas. O outro participante continuará vendo normalmente e as mensagens não serão apagadas.",
+      textoConfirmar: "Excluir conversa",
+      textoCancelar: "Voltar",
+      perigoso: true,
+    });
+    if (!confirmado) return;
+
+    try {
+      await api.delete(`/chat/conversas/${conversa.id}`);
+      const novaLista = conversas.filter((c) => c.id !== conversa.id);
+      setConversas(novaLista);
+      if (conversaAtiva && conversaAtiva.id === conversa.id) {
+        setConversaAtiva(novaLista[0] || null);
+        setMensagens([]);
+        if (isMobile) {
+          setMostrarListaMobile(true);
+        }
+      }
+      notificar.sucesso("Conversa excluída da sua lista.");
+    } catch (error) {
+      notificar.erro(
+        mensagemAmigavel(error, "Não foi possível excluir a conversa.")
+      );
     }
   }
 
@@ -389,6 +482,9 @@ function Chat({ material, onAbrirPerfil }) {
                       >
                         {c.outro_usuario?.nome || "Usuário"}
                       </strong>
+                      {c.bloqueio?.bloqueado && (
+                        <span className="chat-blocked-badge">Bloqueado</span>
+                      )}
                       {c.nao_lidas > 0 && (
                         <span
                           style={{
@@ -466,12 +562,75 @@ function Chat({ material, onAbrirPerfil }) {
                   onClick={() => abrirPerfilPublico(conversaAtiva.outro_usuario?.id)}
                   title="Ver perfil"
                 >
-                  <strong style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {conversaAtiva.outro_usuario?.nome || "Usuário"}
-                  </strong>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                    <strong style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {conversaAtiva.outro_usuario?.nome || "Usuário"}
+                    </strong>
+                    {conversaAtiva.bloqueio?.bloqueado && (
+                      <span className="chat-blocked-badge">Bloqueado</span>
+                    )}
+                  </div>
                   <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     Sobre: {conversaAtiva.material}
                   </span>
+                </div>
+
+                <div className="chat-header-actions">
+                  <button
+                    type="button"
+                    className="chat-header-menu-btn"
+                    title="Opções da conversa"
+                    aria-label="Opções da conversa"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuAbertoId(null);
+                      setMenuConversaAberto((prev) => !prev);
+                    }}
+                  >
+                    ⋮
+                  </button>
+
+                  {menuConversaAberto && (
+                    <div
+                      className="chat-header-menu"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuConversaAberto(false);
+                          abrirPerfilPublico(conversaAtiva.outro_usuario?.id);
+                        }}
+                      >
+                        👤 Ver perfil
+                      </button>
+
+                      {conversaAtiva.bloqueio?.eu_bloqueei ? (
+                        <button
+                          type="button"
+                          onClick={() => desbloquearUsuario(conversaAtiva.outro_usuario)}
+                        >
+                          🔓 Desbloquear usuário
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="danger-item"
+                          onClick={() => bloquearUsuario(conversaAtiva.outro_usuario)}
+                        >
+                          🚫 Bloquear usuário
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="danger-item"
+                        onClick={() => excluirConversa(conversaAtiva)}
+                      >
+                        🗑️ Excluir conversa
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -601,17 +760,35 @@ function Chat({ material, onAbrirPerfil }) {
                 <div ref={messagesEndRef} />
               </div>
 
-              <form className="chat-input" onSubmit={enviarMensagem}>
-                <input
-                  value={textoMensagem}
-                  onChange={(e) => setTextoMensagem(e.target.value)}
-                  placeholder="Digite sua mensagem de combinação..."
-                  disabled={enviando}
-                />
-                <button type="submit" disabled={enviando || !textoMensagem.trim()}>
-                  ➤
-                </button>
-              </form>
+              {conversaAtiva.bloqueio?.bloqueado ? (
+                <div className="chat-blocked-banner">
+                  <span>
+                    {conversaAtiva.bloqueio.eu_bloqueei
+                      ? "🚫 Você bloqueou este usuário. Não é possível enviar mensagens."
+                      : "🚫 Você não pode enviar mensagens para este usuário."}
+                  </span>
+                  {conversaAtiva.bloqueio.eu_bloqueei && (
+                    <button
+                      type="button"
+                      onClick={() => desbloquearUsuario(conversaAtiva.outro_usuario)}
+                    >
+                      Desbloquear
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <form className="chat-input" onSubmit={enviarMensagem}>
+                  <input
+                    value={textoMensagem}
+                    onChange={(e) => setTextoMensagem(e.target.value)}
+                    placeholder="Digite sua mensagem de combinação..."
+                    disabled={enviando}
+                  />
+                  <button type="submit" disabled={enviando || !textoMensagem.trim()}>
+                    ➤
+                  </button>
+                </form>
+              )}
             </>
           ) : (
             <div

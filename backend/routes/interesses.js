@@ -4,6 +4,7 @@ const router = express.Router();
 
 const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
+const chatRoutes = require("./chat");
 
 // Consulta completa dos dados de um interesse
 const SQL_INTERESSE = `
@@ -99,6 +100,20 @@ router.post("/", autenticarToken, async (req, res) => {
       await connection.rollback();
       return res.status(400).json({
         erro: "Você não pode manifestar interesse no seu próprio material."
+      });
+    }
+
+    const statusBloqueio = await chatRoutes.obterStatusBloqueio(
+      connection,
+      usuarioId,
+      material.usuario_id
+    );
+    if (statusBloqueio.bloqueado) {
+      await connection.rollback();
+      return res.status(403).json({
+        erro: statusBloqueio.eu_bloqueei
+          ? "Você bloqueou este usuário. Desbloqueie para manifestar interesse."
+          : "Não é possível manifestar interesse neste material."
       });
     }
 

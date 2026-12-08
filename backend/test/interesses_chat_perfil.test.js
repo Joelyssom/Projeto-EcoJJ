@@ -715,3 +715,200 @@ describe("Gerenciamento de Mensagens no Chat (Etapa 2)", () => {
     assert.equal(resOcultar.status, 403);
   });
 });
+
+describe("Bloqueio de Usuários e Exclusão de Conversas (Etapa 3)", () => {
+  test("1 e 2. Usuário consegue bloquear outro, mas não a si mesmo", async () => {
+    // Não pode bloquear a si próprio
+    const resSelf = await fetch(`${baseUrl}/api/chat/bloqueios`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ usuario_id: idDoador })
+    });
+    assert.equal(resSelf.status, 400);
+
+    // Doador bloqueia Receptor
+    const resBlock = await fetch(`${baseUrl}/api/chat/bloqueios`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ usuario_id: idReceptor })
+    });
+    assert.equal(resBlock.status, 201);
+
+    // Lista de bloqueios do Doador contém Receptor
+    const resLista = await fetch(`${baseUrl}/api/chat/bloqueios`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resLista.status, 200);
+    const lista = await resLista.json();
+    assert.equal(lista.some((b) => b.bloqueado_id === idReceptor), true);
+
+    // Perfil público reflete o bloqueio individual
+    const resPerfil = await fetch(`${baseUrl}/api/usuarios/${idReceptor}/publico`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    const perfil = await resPerfil.json();
+    assert.equal(perfil.bloqueio.bloqueado, true);
+    assert.equal(perfil.bloqueio.eu_bloqueei, true);
+    assert.equal(perfil.bloqueio.bloqueado_por_outro, false);
+  });
+
+  test("3. Não é possível criar bloqueios duplicados", async () => {
+    const resDup = await fetch(`${baseUrl}/api/chat/bloqueios`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ usuario_id: idReceptor })
+    });
+    assert.equal(resDup.status, 409);
+  });
+
+  test("5, 6 e 7. Usuário bloqueado não envia mensagem nem inicia conversa, e histórico é preservado", async () => {
+    // Receptor (bloqueado) tenta enviar mensagem na conversa existente
+    const resMsgBloqueado = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({ texto: "Tentativa bloqueada" })
+    });
+    assert.equal(resMsgBloqueado.status, 403);
+
+    // Doador (quem bloqueou) também não pode enviar mensagem enquanto bloqueado
+    const resMsgBloqueador = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ texto: "Tentativa do bloqueador" })
+    });
+    assert.equal(resMsgBloqueador.status, 403);
+
+    // Receptor não consegue iniciar conversa direta com quem o bloqueou
+    const resIniciarDireta = await fetch(`${baseUrl}/api/chat/iniciar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({ destinatario_id: idDoador })
+    });
+    assert.equal(resIniciarDireta.status, 403);
+
+    // Receptor não consegue iniciar conversa por material com quem o bloqueou
+    const resIniciarMaterial = await fetch(`${baseUrl}/api/chat/iniciar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({ material_id: idMaterial })
+    });
+    assert.equal(resIniciarMaterial.status, 403);
+
+    // Histórico anterior continua preservado para ambos
+    const resHist = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resHist.status, 200);
+    const msgs = await resHist.json();
+    assert.equal(msgs.length > 0, true);
+  });
+
+  test("13. Terceiro não consegue alterar bloqueio de outro usuário", async () => {
+    const resTerceiroDesbloqueia = await fetch(`${baseUrl}/api/chat/bloqueios/${idReceptor}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenTerceiro}` }
+    });
+    assert.equal(resTerceiroDesbloqueia.status, 404);
+
+    // Bloqueio do Doador sobre Receptor continua ativo
+    const resPerfil = await fetch(`${baseUrl}/api/usuarios/${idReceptor}/publico`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    const perfil = await resPerfil.json();
+    assert.equal(perfil.bloqueio.eu_bloqueei, true);
+  });
+
+  test("4. Usuário consegue desbloquear e interação é restaurada", async () => {
+    const resUnblock = await fetch(`${baseUrl}/api/chat/bloqueios/${idReceptor}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resUnblock.status, 200);
+
+    // Receptor volta a poder enviar mensagem normalmente
+    const resMsg = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({ texto: "Mensagem após desbloqueio" })
+    });
+    assert.equal(resMsg.status, 201);
+  });
+
+  test("8, 9, 10, 11, 12 e 13. Exclusão de conversa oculta só para quem pediu e preserva mensagens e acesso do outro", async () => {
+    // Terceiro não participante não consegue excluir conversa alheia
+    const resTerceiroExclui = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenTerceiro}` }
+    });
+    assert.equal(resTerceiroExclui.status, 403);
+
+    // Doador exclui a conversa da sua lista
+    const resExcluir = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resExcluir.status, 200);
+
+    // Conversa desaparece para o Doador (inclusive após nova consulta / atualização de página)
+    const resConvDoador = await fetch(`${baseUrl}/api/chat/conversas`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    const convsDoador = await resConvDoador.json();
+    assert.equal(convsDoador.some((c) => c.id === idConversa), false);
+
+    // Conversa continua aparecendo normalmente para o Receptor
+    const resConvReceptor = await fetch(`${baseUrl}/api/chat/conversas`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    const convsReceptor = await resConvReceptor.json();
+    assert.equal(convsReceptor.some((c) => c.id === idConversa), true);
+
+    // Mensagens não foram apagadas do banco e a mensagem ocultada pelo Doador na Etapa 2 continua oculta
+    const resMsgsReceptor = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    const msgsReceptor = await resMsgsReceptor.json();
+    assert.equal(msgsReceptor.length > 0, true);
+
+    // Nova mensagem enviada pelo Receptor faz a conversa reaparecer para o Doador sem apagar histórico
+    const resNovaMsg = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({ texto: "Olá novamente!" })
+    });
+    assert.equal(resNovaMsg.status, 201);
+
+    const resConvDoadorDepois = await fetch(`${baseUrl}/api/chat/conversas`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    const convsDoadorDepois = await resConvDoadorDepois.json();
+    assert.equal(convsDoadorDepois.some((c) => c.id === idConversa), true);
+  });
+});

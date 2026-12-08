@@ -814,6 +814,108 @@
   display: flex;
   gap: 12px;
   align-items: center;
+  position: relative;
+}
+
+.chat-header-actions {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.chat-header-menu-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.chat-header-menu-btn:hover {
+  background: #f3f7f4;
+}
+
+.chat-header-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 200px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-header-menu button {
+  background: transparent;
+  border: none;
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: var(--text);
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-header-menu button:hover {
+  background: #f3f7f4;
+}
+
+.chat-header-menu button.danger-item {
+  color: var(--danger);
+}
+
+.chat-header-menu button.danger-item:hover {
+  background: #ffebee;
+}
+
+.chat-blocked-badge {
+  display: inline-block;
+  background: #ffebee;
+  color: var(--danger);
+  border: 1px solid #ffcdd2;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.chat-blocked-banner {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: #fafafa;
+  color: var(--text-light);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.chat-blocked-banner button {
+  background: white;
+  border: 1px solid var(--primary);
+  color: var(--primary);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-blocked-banner button:hover {
+  background: var(--primary-light);
 }
 
 .chat-header strong,

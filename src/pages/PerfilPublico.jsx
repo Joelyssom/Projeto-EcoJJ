@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import api, { getImageUrl } from "../services/api";
+import { useNotificacao } from "../context/notificacaoContext";
+import { mensagemAmigavel } from "../utils/validacao";
 
 const FATOR_IMPACTO = {
   co2PorColeta: 0.5,
@@ -22,6 +24,7 @@ function PerfilPublico({
   onMaterialClick,
   onIniciarConversa,
 }) {
+  const { notificar, confirmar } = useNotificacao();
   const [dadosPerfil, setDadosPerfil] = useState(null);
   const [estatisticas, setEstatisticas] = useState({
     publicacoes: 0,
@@ -29,6 +32,12 @@ function PerfilPublico({
     avaliacao: 5.0,
   });
   const [materiais, setMateriais] = useState([]);
+  const [bloqueio, setBloqueio] = useState({
+    bloqueado: false,
+    eu_bloqueei: false,
+    bloqueado_por_outro: false,
+  });
+  const [alterandoBloqueio, setAlterandoBloqueio] = useState(false);
   const [carregando, setCarregando] = useState(Boolean(usuarioId));
   const [erro, setErro] = useState("");
 
@@ -48,6 +57,13 @@ function PerfilPublico({
           data.estatisticas || { publicacoes: 0, coletas: 0, avaliacao: 5.0 }
         );
         setMateriais(Array.isArray(data.materiais) ? data.materiais : []);
+        setBloqueio(
+          data.bloqueio || {
+            bloqueado: false,
+            eu_bloqueei: false,
+            bloqueado_por_outro: false,
+          }
+        );
       })
       .catch((err) => {
         if (!ativo) return;
@@ -128,6 +144,57 @@ function PerfilPublico({
     peso: (estatisticas.coletas * FATOR_IMPACTO.residuosPorColeta).toFixed(1),
   };
 
+  async function handleBloquear() {
+    if (!dadosPerfil?.id || alterandoBloqueio) return;
+
+    const confirmado = await confirmar({
+      titulo: "Bloquear usuário",
+      mensagem: `Deseja bloquear ${dadosPerfil.nome || "este usuário"}? A interação com este usuário será limitada: vocês não poderão iniciar novas conversas nem enviar novas mensagens enquanto o bloqueio estiver ativo.`,
+      textoConfirmar: "Bloquear",
+      textoCancelar: "Cancelar",
+      perigoso: true,
+    });
+    if (!confirmado) return;
+
+    setAlterandoBloqueio(true);
+    try {
+      await api.post("/chat/bloqueios", { usuario_id: dadosPerfil.id });
+      setBloqueio((prev) => ({
+        ...prev,
+        bloqueado: true,
+        eu_bloqueei: true,
+      }));
+      notificar.sucesso("Usuário bloqueado.");
+    } catch (err) {
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível bloquear o usuário.")
+      );
+    } finally {
+      setAlterandoBloqueio(false);
+    }
+  }
+
+  async function handleDesbloquear() {
+    if (!dadosPerfil?.id || alterandoBloqueio) return;
+
+    setAlterandoBloqueio(true);
+    try {
+      await api.delete(`/chat/bloqueios/${dadosPerfil.id}`);
+      setBloqueio((prev) => ({
+        ...prev,
+        eu_bloqueei: false,
+        bloqueado: prev.bloqueado_por_outro,
+      }));
+      notificar.sucesso("Usuário desbloqueado.");
+    } catch (err) {
+      notificar.erro(
+        mensagemAmigavel(err, "Não foi possível desbloquear o usuário.")
+      );
+    } finally {
+      setAlterandoBloqueio(false);
+    }
+  }
+
   return (
     <div className="page-container">
       <button type="button" className="back-button" onClick={onVoltar}>
@@ -207,15 +274,76 @@ function PerfilPublico({
           )}
         </div>
 
-        {!isProprioUsuario && onIniciarConversa && (
+        {!isProprioUsuario && (
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => onIniciarConversa(dadosPerfil.id)}
-            >
-              💬 Iniciar conversa
-            </button>
+            {bloqueio.bloqueado && (
+              <span
+                className="chat-blocked-badge"
+                style={{ alignSelf: "flex-start", fontSize: "11px", padding: "3px 10px" }}
+              >
+                {bloqueio.eu_bloqueei ? "🚫 Usuário bloqueado" : "🚫 Interação bloqueada"}
+              </span>
+            )}
+
+            {onIniciarConversa && (
+              <button
+                type="button"
+                className="primary-button"
+                disabled={bloqueio.bloqueado}
+                title={
+                  bloqueio.bloqueado
+                    ? "Não é possível iniciar conversa enquanto houver bloqueio."
+                    : "Iniciar conversa"
+                }
+                style={
+                  bloqueio.bloqueado
+                    ? { opacity: 0.55, cursor: "not-allowed" }
+                    : undefined
+                }
+                onClick={() => onIniciarConversa(dadosPerfil.id)}
+              >
+                💬 Iniciar conversa
+              </button>
+            )}
+
+            {bloqueio.eu_bloqueei ? (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={alterandoBloqueio}
+                onClick={handleDesbloquear}
+                style={{
+                  background: "white",
+                  border: "1px solid var(--primary)",
+                  color: "var(--primary)",
+                  borderRadius: "8px",
+                  padding: "8px 14px",
+                  fontSize: "13px",
+                  fontWeight: "bold",
+                  cursor: "pointer",
+                }}
+              >
+                {alterandoBloqueio ? "Desbloqueando..." : "🔓 Desbloquear usuário"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={alterandoBloqueio}
+                onClick={handleBloquear}
+                style={{
+                  background: "white",
+                  border: "1px solid #ffcdd2",
+                  color: "var(--danger)",
+                  borderRadius: "8px",
+                  padding: "8px 14px",
+                  fontSize: "13px",
+                  fontWeight: "bold",
+                  cursor: "pointer",
+                }}
+              >
+                {alterandoBloqueio ? "Bloqueando..." : "🚫 Bloquear usuário"}
+              </button>
+            )}
           </div>
         )}
       </div>

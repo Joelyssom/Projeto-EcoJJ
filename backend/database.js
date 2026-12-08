@@ -144,6 +144,22 @@ if (usarSqlite) {
         UNIQUE(mensagem_id, usuario_id)
       );
 
+      CREATE TABLE IF NOT EXISTS usuarios_bloqueados (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        bloqueador_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        bloqueado_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(bloqueador_id, bloqueado_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS conversas_ocultas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversa_id INTEGER NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(conversa_id, usuario_id)
+      );
+
       CREATE TABLE IF NOT EXISTS recuperacao_senha (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
@@ -176,6 +192,9 @@ if (usarSqlite) {
       CREATE INDEX IF NOT EXISTS idx_conversas_participantes ON conversas(anunciante_id, interessado_id);
       CREATE INDEX IF NOT EXISTS idx_mensagens_conversa ON mensagens(conversa_id);
       CREATE INDEX IF NOT EXISTS idx_mensagens_ocultas_usuario ON mensagens_ocultas(usuario_id, mensagem_id);
+      CREATE INDEX IF NOT EXISTS idx_bloqueios_bloqueador ON usuarios_bloqueados(bloqueador_id);
+      CREATE INDEX IF NOT EXISTS idx_bloqueios_bloqueado ON usuarios_bloqueados(bloqueado_id);
+      CREATE INDEX IF NOT EXISTS idx_conversas_ocultas_usuario ON conversas_ocultas(usuario_id, conversa_id);
     `);
 
     // Migração segura caso a tabela mensagens já exista sem as colunas de edição/cancelamento
@@ -407,6 +426,41 @@ if (usarSqlite) {
             FOREIGN KEY (mensagem_id) REFERENCES mensagens(id)
             ON DELETE CASCADE,
           CONSTRAINT fk_ocultas_usuario
+            FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+            ON DELETE CASCADE
+        ) ENGINE=InnoDB
+      `);
+
+      await connection.query(`
+        CREATE TABLE IF NOT EXISTS usuarios_bloqueados (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          bloqueador_id INT NOT NULL,
+          bloqueado_id INT NOT NULL,
+          criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uk_bloqueio_unico (bloqueador_id, bloqueado_id),
+          INDEX idx_bloqueios_bloqueador (bloqueador_id),
+          INDEX idx_bloqueios_bloqueado (bloqueado_id),
+          CONSTRAINT fk_bloqueio_bloqueador
+            FOREIGN KEY (bloqueador_id) REFERENCES usuarios(id)
+            ON DELETE CASCADE,
+          CONSTRAINT fk_bloqueio_bloqueado
+            FOREIGN KEY (bloqueado_id) REFERENCES usuarios(id)
+            ON DELETE CASCADE
+        ) ENGINE=InnoDB
+      `);
+
+      await connection.query(`
+        CREATE TABLE IF NOT EXISTS conversas_ocultas (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          conversa_id INT NOT NULL,
+          usuario_id INT NOT NULL,
+          criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uk_conversa_usuario_oculta (conversa_id, usuario_id),
+          INDEX idx_conversas_ocultas_usuario (usuario_id, conversa_id),
+          CONSTRAINT fk_conversas_ocultas_conversa
+            FOREIGN KEY (conversa_id) REFERENCES conversas(id)
+            ON DELETE CASCADE,
+          CONSTRAINT fk_conversas_ocultas_usuario
             FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
             ON DELETE CASCADE
         ) ENGINE=InnoDB
