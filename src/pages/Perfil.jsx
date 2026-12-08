@@ -740,7 +740,19 @@ function Perfil({
                 <button
                   type="button"
                   className="secondary-button"
-                  style={{ flex: 1 }}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: "44px",
+                    marginTop: 0,
+                    padding: "0 10px",
+                    fontSize: "13px",
+                    lineHeight: 1.2,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center",
+                  }}
                   onClick={() => {
                     setMostrarModalSenha(false);
                     setErrosSenha({});
@@ -749,7 +761,24 @@ function Perfil({
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="primary-button" style={{ flex: 1 }} disabled={salvando}>
+                <button
+                  type="submit"
+                  className="primary-button"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: "44px",
+                    marginTop: 0,
+                    padding: "0 10px",
+                    fontSize: "13px",
+                    lineHeight: 1.2,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center",
+                  }}
+                  disabled={salvando}
+                >
                   {salvando ? "Alterando..." : "Salvar nova senha"}
                 </button>
               </div>
