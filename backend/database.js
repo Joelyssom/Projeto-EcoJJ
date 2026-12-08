@@ -129,7 +129,19 @@ if (usarSqlite) {
         remetente_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
         texto TEXT NOT NULL,
         lida INTEGER NOT NULL DEFAULT 0,
+        editada INTEGER NOT NULL DEFAULT 0,
+        editadaEm DATETIME,
+        cancelada INTEGER NOT NULL DEFAULT 0,
+        canceladaEm DATETIME,
         criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS mensagens_ocultas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mensagem_id INTEGER NOT NULL REFERENCES mensagens(id) ON DELETE CASCADE,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(mensagem_id, usuario_id)
       );
 
       CREATE TABLE IF NOT EXISTS recuperacao_senha (
@@ -163,7 +175,23 @@ if (usarSqlite) {
       CREATE INDEX IF NOT EXISTS idx_interesses_interessado ON interesses(interessado_id);
       CREATE INDEX IF NOT EXISTS idx_conversas_participantes ON conversas(anunciante_id, interessado_id);
       CREATE INDEX IF NOT EXISTS idx_mensagens_conversa ON mensagens(conversa_id);
+      CREATE INDEX IF NOT EXISTS idx_mensagens_ocultas_usuario ON mensagens_ocultas(usuario_id, mensagem_id);
     `);
+
+    // Migração segura caso a tabela mensagens já exista sem as colunas de edição/cancelamento
+    const colunasMensagens = sqliteDb.prepare("PRAGMA table_info(mensagens)").all().map((c) => c.name);
+    if (!colunasMensagens.includes("editada")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN editada INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!colunasMensagens.includes("editadaEm")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN editadaEm DATETIME");
+    }
+    if (!colunasMensagens.includes("cancelada")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN cancelada INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!colunasMensagens.includes("canceladaEm")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN canceladaEm DATETIME");
+    }
   };
 
   inicializarBanco();
@@ -339,6 +367,10 @@ if (usarSqlite) {
           remetente_id INT NOT NULL,
           texto TEXT NOT NULL,
           lida TINYINT NOT NULL DEFAULT 0,
+          editada TINYINT NOT NULL DEFAULT 0,
+          editadaEm DATETIME NULL,
+          cancelada TINYINT NOT NULL DEFAULT 0,
+          canceladaEm DATETIME NULL,
           criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP,
           INDEX idx_mensagens_conversa (conversa_id),
           CONSTRAINT fk_mensagens_conversa
@@ -346,6 +378,36 @@ if (usarSqlite) {
             ON DELETE CASCADE,
           CONSTRAINT fk_mensagens_remetente
             FOREIGN KEY (remetente_id) REFERENCES usuarios(id)
+            ON DELETE CASCADE
+        ) ENGINE=InnoDB
+      `);
+
+      const colunasMensagens = [
+        { nome: "editada", sql: "ADD COLUMN editada TINYINT NOT NULL DEFAULT 0 AFTER lida" },
+        { nome: "editadaEm", sql: "ADD COLUMN editadaEm DATETIME NULL AFTER editada" },
+        { nome: "cancelada", sql: "ADD COLUMN cancelada TINYINT NOT NULL DEFAULT 0 AFTER editadaEm" },
+        { nome: "canceladaEm", sql: "ADD COLUMN canceladaEm DATETIME NULL AFTER cancelada" },
+      ];
+      for (const col of colunasMensagens) {
+        const [existe] = await connection.query(`SHOW COLUMNS FROM mensagens LIKE '${col.nome}'`);
+        if (existe.length === 0) {
+          await connection.query(`ALTER TABLE mensagens ${col.sql}`);
+        }
+      }
+
+      await connection.query(`
+        CREATE TABLE IF NOT EXISTS mensagens_ocultas (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          mensagem_id INT NOT NULL,
+          usuario_id INT NOT NULL,
+          criadoEm DATETIME DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uk_mensagem_usuario_oculta (mensagem_id, usuario_id),
+          INDEX idx_mensagens_ocultas_usuario (usuario_id, mensagem_id),
+          CONSTRAINT fk_ocultas_mensagem
+            FOREIGN KEY (mensagem_id) REFERENCES mensagens(id)
+            ON DELETE CASCADE,
+          CONSTRAINT fk_ocultas_usuario
+            FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
             ON DELETE CASCADE
         ) ENGINE=InnoDB
       `);

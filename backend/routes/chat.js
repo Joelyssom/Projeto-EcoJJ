@@ -8,6 +8,7 @@ const autenticarToken = require("../middleware/authMiddleware");
 // Formata as mensagens para o frontend
 function formatarMensagem(msg, usuarioId) {
   const minhaMensagem = Number(msg.remetente_id) === Number(usuarioId);
+  const cancelada = Boolean(msg.cancelada);
 
   return {
     id: msg.id,
@@ -15,8 +16,12 @@ function formatarMensagem(msg, usuarioId) {
     remetente_id: msg.remetente_id,
     remetente_nome: msg.remetente_nome,
     remetente_foto: msg.remetente_foto || null,
-    texto: msg.texto,
+    texto: cancelada ? "Mensagem cancelada" : msg.texto,
     lida: Boolean(msg.lida),
+    editada: !cancelada && Boolean(msg.editada),
+    editadaEm: !cancelada ? msg.editadaEm || null : null,
+    cancelada,
+    canceladaEm: msg.canceladaEm || null,
     criadoEm: msg.criadoEm,
     mine: minhaMensagem,
     autor: minhaMensagem ? "eu" : "outro"
@@ -64,9 +69,13 @@ router.get("/conversas", autenticarToken, async (req, res) => {
         END AS outro_usuario_foto,
 
         (
-          SELECT texto
+          SELECT CASE WHEN cancelada = 1 THEN 'Mensagem cancelada' ELSE texto END
           FROM mensagens
           WHERE conversa_id = c.id
+            AND NOT EXISTS (
+              SELECT 1 FROM mensagens_ocultas mo
+              WHERE mo.mensagem_id = mensagens.id AND mo.usuario_id = ?
+            )
           ORDER BY criadoEm DESC, id DESC
           LIMIT 1
         ) AS ultima_mensagem,
@@ -75,6 +84,10 @@ router.get("/conversas", autenticarToken, async (req, res) => {
           SELECT criadoEm
           FROM mensagens
           WHERE conversa_id = c.id
+            AND NOT EXISTS (
+              SELECT 1 FROM mensagens_ocultas mo
+              WHERE mo.mensagem_id = mensagens.id AND mo.usuario_id = ?
+            )
           ORDER BY criadoEm DESC, id DESC
           LIMIT 1
         ) AS ultima_mensagem_data,
@@ -85,6 +98,11 @@ router.get("/conversas", autenticarToken, async (req, res) => {
           WHERE conversa_id = c.id
             AND remetente_id <> ?
             AND lida = 0
+            AND cancelada = 0
+            AND NOT EXISTS (
+              SELECT 1 FROM mensagens_ocultas mo
+              WHERE mo.mensagem_id = mensagens.id AND mo.usuario_id = ?
+            )
         ) AS nao_lidas
 
       FROM conversas c
@@ -101,6 +119,9 @@ router.get("/conversas", autenticarToken, async (req, res) => {
     `;
 
     const [conversas] = await pool.execute(sql, [
+      usuarioId,
+      usuarioId,
+      usuarioId,
       usuarioId,
       usuarioId,
       usuarioId,
@@ -280,8 +301,16 @@ router.get("/conversas/:id/mensagens", autenticarToken, async (req, res) => {
     );
 
     const [mensagens] = await pool.execute(
-      `SELECT m.*, u.nome AS remetente_nome, u.foto AS remetente_foto FROM mensagens m JOIN usuarios u ON m.remetente_id = u.id WHERE m.conversa_id = ? ORDER BY m.criadoEm ASC, m.id ASC`,
-      [conversaId]
+      `SELECT m.*, u.nome AS remetente_nome, u.foto AS remetente_foto
+       FROM mensagens m
+       JOIN usuarios u ON m.remetente_id = u.id
+       WHERE m.conversa_id = ?
+         AND NOT EXISTS (
+           SELECT 1 FROM mensagens_ocultas mo
+           WHERE mo.mensagem_id = m.id AND mo.usuario_id = ?
+         )
+       ORDER BY m.criadoEm ASC, m.id ASC`,
+      [conversaId, usuarioId]
     );
 
     return res.json(mensagens.map((msg) => formatarMensagem(msg, usuarioId)));
@@ -335,6 +364,177 @@ router.post("/conversas/:id/mensagens", autenticarToken, async (req, res) => {
   } catch (error) {
     console.error("Erro ao enviar mensagem:", error);
     return res.status(500).json({ erro: "Erro ao enviar mensagem." });
+  }
+});
+
+// 5. Editar mensagem enviada (somente o remetente, se não cancelada)
+router.patch("/mensagens/:id", autenticarToken, async (req, res) => {
+  try {
+    const mensagemId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
+    const { texto } = req.body || {};
+
+    if (!Number.isInteger(mensagemId) || mensagemId <= 0) {
+      return res.status(400).json({ erro: "ID da mensagem inválido." });
+    }
+
+    if (typeof texto !== "string" || !texto.trim()) {
+      return res.status(400).json({ erro: "A mensagem não pode ser vazia." });
+    }
+
+    const mensagemFinal = texto.trim();
+    if (mensagemFinal.length > 2000) {
+      return res.status(400).json({ erro: "A mensagem excede o limite permitido de 2000 caracteres." });
+    }
+
+    const [registros] = await pool.execute(
+      `SELECT m.*, c.anunciante_id, c.interessado_id
+       FROM mensagens m
+       JOIN conversas c ON m.conversa_id = c.id
+       WHERE m.id = ?`,
+      [mensagemId]
+    );
+
+    if (registros.length === 0) {
+      return res.status(404).json({ erro: "Mensagem não encontrada." });
+    }
+
+    const msg = registros[0];
+    if (Number(msg.anunciante_id) !== usuarioId && Number(msg.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    if (Number(msg.remetente_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Você só pode editar suas próprias mensagens." });
+    }
+
+    if (msg.cancelada) {
+      return res.status(400).json({ erro: "Não é possível editar uma mensagem cancelada." });
+    }
+
+    await pool.execute(
+      `UPDATE mensagens
+       SET texto = ?, editada = 1, editadaEm = NOW()
+       WHERE id = ?`,
+      [mensagemFinal, mensagemId]
+    );
+
+    const [atualizadas] = await pool.execute(
+      `SELECT m.*, u.nome AS remetente_nome, u.foto AS remetente_foto
+       FROM mensagens m
+       JOIN usuarios u ON m.remetente_id = u.id
+       WHERE m.id = ?`,
+      [mensagemId]
+    );
+
+    return res.json(formatarMensagem(atualizadas[0], usuarioId));
+  } catch (error) {
+    console.error("Erro ao editar mensagem:", error);
+    return res.status(500).json({ erro: "Erro ao editar mensagem." });
+  }
+});
+
+// 6. Cancelar envio de mensagem para todos (somente o remetente)
+router.delete("/mensagens/:id/para-todos", autenticarToken, async (req, res) => {
+  try {
+    const mensagemId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
+
+    if (!Number.isInteger(mensagemId) || mensagemId <= 0) {
+      return res.status(400).json({ erro: "ID da mensagem inválido." });
+    }
+
+    const [registros] = await pool.execute(
+      `SELECT m.*, c.anunciante_id, c.interessado_id
+       FROM mensagens m
+       JOIN conversas c ON m.conversa_id = c.id
+       WHERE m.id = ?`,
+      [mensagemId]
+    );
+
+    if (registros.length === 0) {
+      return res.status(404).json({ erro: "Mensagem não encontrada." });
+    }
+
+    const msg = registros[0];
+    if (Number(msg.anunciante_id) !== usuarioId && Number(msg.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    if (Number(msg.remetente_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Você só pode cancelar o envio das suas próprias mensagens." });
+    }
+
+    if (!msg.cancelada) {
+      await pool.execute(
+        `UPDATE mensagens
+         SET cancelada = 1, canceladaEm = NOW(), texto = ''
+         WHERE id = ?`,
+        [mensagemId]
+      );
+    }
+
+    const [atualizadas] = await pool.execute(
+      `SELECT m.*, u.nome AS remetente_nome, u.foto AS remetente_foto
+       FROM mensagens m
+       JOIN usuarios u ON m.remetente_id = u.id
+       WHERE m.id = ?`,
+      [mensagemId]
+    );
+
+    return res.json(formatarMensagem(atualizadas[0], usuarioId));
+  } catch (error) {
+    console.error("Erro ao cancelar mensagem:", error);
+    return res.status(500).json({ erro: "Erro ao cancelar envio da mensagem." });
+  }
+});
+
+// 7. Excluir (ocultar) mensagem apenas para o usuário autenticado
+router.delete("/mensagens/:id/para-mim", autenticarToken, async (req, res) => {
+  try {
+    const mensagemId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
+
+    if (!Number.isInteger(mensagemId) || mensagemId <= 0) {
+      return res.status(400).json({ erro: "ID da mensagem inválido." });
+    }
+
+    const [registros] = await pool.execute(
+      `SELECT m.id, c.anunciante_id, c.interessado_id
+       FROM mensagens m
+       JOIN conversas c ON m.conversa_id = c.id
+       WHERE m.id = ?`,
+      [mensagemId]
+    );
+
+    if (registros.length === 0) {
+      return res.status(404).json({ erro: "Mensagem não encontrada." });
+    }
+
+    const msg = registros[0];
+    if (Number(msg.anunciante_id) !== usuarioId && Number(msg.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    const [jaOculta] = await pool.execute(
+      `SELECT id FROM mensagens_ocultas WHERE mensagem_id = ? AND usuario_id = ?`,
+      [mensagemId, usuarioId]
+    );
+
+    if (jaOculta.length === 0) {
+      await pool.execute(
+        `INSERT INTO mensagens_ocultas (mensagem_id, usuario_id) VALUES (?, ?)`,
+        [mensagemId, usuarioId]
+      );
+    }
+
+    return res.json({
+      mensagem: "Mensagem excluída para você.",
+      id: mensagemId
+    });
+  } catch (error) {
+    console.error("Erro ao excluir mensagem para mim:", error);
+    return res.status(500).json({ erro: "Erro ao excluir mensagem." });
   }
 });
 

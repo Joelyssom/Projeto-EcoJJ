@@ -542,3 +542,176 @@ describe("Perfis Públicos e Chat Direto (Etapa 1)", () => {
     assert.equal(itens[0].receptor_id, idReceptor);
   });
 });
+
+describe("Gerenciamento de Mensagens no Chat (Etapa 2)", () => {
+  let msgDoadorId;
+  let msgReceptorId;
+  let msgParaCancelarId;
+
+  test("Envia mensagens e preserva funcionamento de mensagens antigas", async () => {
+    const resAntigas = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resAntigas.status, 200);
+    const antigas = await resAntigas.json();
+    assert.ok(antigas.length > 0);
+    assert.equal(antigas[0].editada, false);
+    assert.equal(antigas[0].cancelada, false);
+
+    const res1 = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ texto: "Mensagem original do doador" })
+    });
+    assert.equal(res1.status, 201);
+    msgDoadorId = (await res1.json()).id;
+
+    const res2 = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({ texto: "Mensagem do receptor" })
+    });
+    assert.equal(res2.status, 201);
+    msgReceptorId = (await res2.json()).id;
+
+    const res3 = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ texto: "Conteúdo sigiloso para cancelar" })
+    });
+    assert.equal(res3.status, 201);
+    msgParaCancelarId = (await res3.json()).id;
+  });
+
+  test("Remetente edita a própria mensagem e ambos veem atualizada", async () => {
+    const resEdit = await fetch(`${baseUrl}/api/chat/mensagens/${msgDoadorId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ texto: "Mensagem editada pelo doador" })
+    });
+    assert.equal(resEdit.status, 200);
+    const editada = await resEdit.json();
+    assert.equal(editada.texto, "Mensagem editada pelo doador");
+    assert.equal(editada.editada, true);
+    assert.ok(editada.editadaEm);
+
+    // Receptor também vê a mensagem editada
+    const resRec = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    const msgsRec = await resRec.json();
+    const encontrada = msgsRec.find((m) => m.id === msgDoadorId);
+    assert.equal(encontrada.texto, "Mensagem editada pelo doador");
+    assert.equal(encontrada.editada, true);
+  });
+
+  test("Usuário não consegue editar mensagem de outra pessoa", async () => {
+    const res = await fetch(`${baseUrl}/api/chat/mensagens/${msgReceptorId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ texto: "Tentativa indevida" })
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("Remetente cancela envio para todos, ocultando conteúdo original e bloqueando edição", async () => {
+    const resCancel = await fetch(`${baseUrl}/api/chat/mensagens/${msgParaCancelarId}/para-todos`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resCancel.status, 200);
+    const cancelada = await resCancel.json();
+    assert.equal(cancelada.cancelada, true);
+    assert.equal(cancelada.texto, "Mensagem cancelada");
+    assert.ok(cancelada.canceladaEm);
+
+    // Receptor também não recebe o texto original
+    const resRec = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    const msgsRec = await resRec.json();
+    const encontrada = msgsRec.find((m) => m.id === msgParaCancelarId);
+    assert.equal(encontrada.cancelada, true);
+    assert.equal(encontrada.texto, "Mensagem cancelada");
+
+    // Não permite editar mensagem já cancelada
+    const resEditCancelada = await fetch(`${baseUrl}/api/chat/mensagens/${msgParaCancelarId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ texto: "Tentativa após cancelar" })
+    });
+    assert.equal(resEditCancelada.status, 400);
+  });
+
+  test("Usuário não consegue cancelar mensagem de outra pessoa", async () => {
+    const res = await fetch(`${baseUrl}/api/chat/mensagens/${msgReceptorId}/para-todos`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("Usuário oculta mensagem somente para si e ela continua visível para o outro", async () => {
+    const resOcultar = await fetch(`${baseUrl}/api/chat/mensagens/${msgReceptorId}/para-mim`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resOcultar.status, 200);
+
+    // Doador não vê mais após recarregar
+    const resDoador = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    const msgsDoador = await resDoador.json();
+    assert.equal(msgsDoador.some((m) => m.id === msgReceptorId), false);
+
+    // Receptor continua vendo normalmente
+    const resRec = await fetch(`${baseUrl}/api/chat/conversas/${idConversa}/mensagens`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    const msgsRec = await resRec.json();
+    assert.equal(msgsRec.some((m) => m.id === msgReceptorId), true);
+  });
+
+  test("Usuário não participante não consegue editar, cancelar ou ocultar mensagens alheias", async () => {
+    const resEdit = await fetch(`${baseUrl}/api/chat/mensagens/${msgDoadorId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenTerceiro}`
+      },
+      body: JSON.stringify({ texto: "Invasão" })
+    });
+    assert.equal(resEdit.status, 403);
+
+    const resCancel = await fetch(`${baseUrl}/api/chat/mensagens/${msgDoadorId}/para-todos`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenTerceiro}` }
+    });
+    assert.equal(resCancel.status, 403);
+
+    const resOcultar = await fetch(`${baseUrl}/api/chat/mensagens/${msgDoadorId}/para-mim`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${tokenTerceiro}` }
+    });
+    assert.equal(resOcultar.status, 403);
+  });
+});

@@ -841,9 +841,11 @@
 }
 
 .message {
-  max-width: min(520px, 65%);
+  position: relative;
+  max-width: min(520px, 75%);
   width: fit-content;
-  padding: 12px 15px;
+  min-width: 110px;
+  padding: 10px 30px 10px 14px;
   background: #f1f4f2;
   border-radius: 14px;
   align-self: flex-start;
@@ -855,6 +857,117 @@
   align-self: flex-end;
   background: var(--primary);
   color: white;
+}
+
+.message-menu-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+
+.message-menu-btn:hover,
+.message-menu-btn:focus-visible {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.message.mine .message-menu-btn:hover,
+.message.mine .message-menu-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.message-menu {
+  position: absolute;
+  top: 28px;
+  right: 4px;
+  z-index: 30;
+  min-width: 170px;
+  background: white;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+.message:not(.mine) .message-menu {
+  right: auto;
+  left: 4px;
+}
+
+.message-menu button {
+  background: transparent;
+  border: none;
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text);
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.message-menu button:hover {
+  background: #f3f7f4;
+}
+
+.message-menu button.danger-item {
+  color: var(--danger);
+}
+
+.message-menu button.danger-item:hover {
+  background: #ffebee;
+}
+
+.message-cancelled {
+  font-style: italic;
+  opacity: 0.78;
+  font-size: 13px;
+}
+
+.message-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 210px;
+}
+
+.message-edit-form input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 14px;
+  color: var(--text);
+  background: white;
+}
+
+.message-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.message-edit-actions button {
+  border: none;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .chat-input {

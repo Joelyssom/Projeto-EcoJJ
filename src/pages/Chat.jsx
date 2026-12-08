@@ -31,13 +31,17 @@ function formatarHora(dataValor) {
 }
 
 function Chat({ material, onAbrirPerfil }) {
-  const { notificar } = useNotificacao();
+  const { notificar, confirmar } = useNotificacao();
   const [conversas, setConversas] = useState([]);
   const [conversaAtiva, setConversaAtiva] = useState(null);
   const [mensagens, setMensagens] = useState([]);
   const [textoMensagem, setTextoMensagem] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
+  const [menuAbertoId, setMenuAbertoId] = useState(null);
+  const [mensagemEditandoId, setMensagemEditandoId] = useState(null);
+  const [textoEdicao, setTextoEdicao] = useState("");
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth <= 650 : false
   );
@@ -47,6 +51,7 @@ function Chat({ material, onAbrirPerfil }) {
   const [perfilPublico, setPerfilPublico] = useState(null);
 
   const messagesEndRef = useRef(null);
+  const prevMensagensLenRef = useRef(0);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -144,8 +149,20 @@ function Chat({ material, onAbrirPerfil }) {
   }, [conversaAtiva]);
 
   useEffect(() => {
-    scrollToBottom();
+    if (mensagens.length > prevMensagensLenRef.current) {
+      scrollToBottom();
+    }
+    prevMensagensLenRef.current = mensagens.length;
   }, [mensagens]);
+
+  useEffect(() => {
+    if (menuAbertoId === null) return;
+    function fecharMenu() {
+      setMenuAbertoId(null);
+    }
+    document.addEventListener("click", fecharMenu);
+    return () => document.removeEventListener("click", fecharMenu);
+  }, [menuAbertoId]);
 
   useEffect(() => {
     if (!conversaAtiva) return;
@@ -196,8 +213,121 @@ function Chat({ material, onAbrirPerfil }) {
 
   function selecionarConversa(conversa) {
     setConversaAtiva(conversa);
+    setMenuAbertoId(null);
+    setMensagemEditandoId(null);
+    setTextoEdicao("");
+    prevMensagensLenRef.current = 0;
     if (isMobile) {
       setMostrarListaMobile(false);
+    }
+  }
+
+  async function copiarMensagem(msg) {
+    setMenuAbertoId(null);
+    if (msg.cancelada || !msg.texto) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(msg.texto);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = msg.texto;
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        document.body.removeChild(area);
+      }
+      notificar.sucesso("Mensagem copiada!");
+    } catch {
+      notificar.erro("Não foi possível copiar a mensagem.");
+    }
+  }
+
+  function iniciarEdicao(msg) {
+    setMenuAbertoId(null);
+    setMensagemEditandoId(msg.id);
+    setTextoEdicao(msg.texto || "");
+  }
+
+  function cancelarEdicao() {
+    setMensagemEditandoId(null);
+    setTextoEdicao("");
+  }
+
+  async function salvarEdicao(e, msgId) {
+    if (e) e.preventDefault();
+    const textoLimpo = textoEdicao.trim();
+    if (!textoLimpo || salvandoEdicao) return;
+
+    setSalvandoEdicao(true);
+    try {
+      const atualizada = await api.patch(`/chat/mensagens/${msgId}`, {
+        texto: textoLimpo,
+      });
+      setMensagens((prev) =>
+        prev.map((m) => (m.id === msgId ? atualizada : m))
+      );
+      setMensagemEditandoId(null);
+      setTextoEdicao("");
+      api.get("/chat/conversas").then(setConversas).catch(() => {});
+    } catch (error) {
+      notificar.erro(
+        mensagemAmigavel(error, "Não foi possível editar a mensagem.")
+      );
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  }
+
+  async function excluirMensagemParaMim(msg) {
+    setMenuAbertoId(null);
+    const confirmado = await confirmar({
+      titulo: "Excluir para mim",
+      mensagem:
+        "Esta mensagem será ocultada apenas da sua visualização. O outro participante continuará vendo normalmente.",
+      textoConfirmar: "Excluir para mim",
+      textoCancelar: "Voltar",
+    });
+    if (!confirmado) return;
+
+    try {
+      await api.delete(`/chat/mensagens/${msg.id}/para-mim`);
+      setMensagens((prev) => prev.filter((m) => m.id !== msg.id));
+      if (mensagemEditandoId === msg.id) {
+        cancelarEdicao();
+      }
+      api.get("/chat/conversas").then(setConversas).catch(() => {});
+    } catch (error) {
+      notificar.erro(
+        mensagemAmigavel(error, "Não foi possível excluir a mensagem.")
+      );
+    }
+  }
+
+  async function cancelarEnvioParaTodos(msg) {
+    setMenuAbertoId(null);
+    const confirmado = await confirmar({
+      titulo: "Cancelar envio para todos",
+      mensagem:
+        "Deseja cancelar o envio desta mensagem? O conteúdo será removido para todos os participantes.",
+      textoConfirmar: "Cancelar envio",
+      textoCancelar: "Voltar",
+      perigoso: true,
+    });
+    if (!confirmado) return;
+
+    try {
+      const cancelada = await api.delete(`/chat/mensagens/${msg.id}/para-todos`);
+      setMensagens((prev) =>
+        prev.map((m) => (m.id === msg.id ? cancelada : m))
+      );
+      if (mensagemEditandoId === msg.id) {
+        cancelarEdicao();
+      }
+      api.get("/chat/conversas").then(setConversas).catch(() => {});
+    } catch (error) {
+      notificar.erro(
+        mensagemAmigavel(error, "Não foi possível cancelar o envio.")
+      );
     }
   }
 
@@ -351,24 +481,122 @@ function Chat({ material, onAbrirPerfil }) {
                     Envie a primeira mensagem para combinar a coleta deste material.
                   </div>
                 ) : (
-                  mensagens.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={msg.mine || msg.autor === "eu" ? "message mine" : "message"}
-                    >
-                      <div>{msg.texto}</div>
+                  mensagens.map((msg) => {
+                    const isMine = msg.mine || msg.autor === "eu";
+                    const estaEditando = mensagemEditandoId === msg.id;
+                    const menuAberto = menuAbertoId === msg.id;
+
+                    return (
                       <div
-                        style={{
-                          fontSize: "10px",
-                          opacity: 0.75,
-                          textAlign: "right",
-                          marginTop: "4px"
-                        }}
+                        key={msg.id}
+                        className={isMine ? "message mine" : "message"}
                       >
-                        {formatarHora(msg.criadoEm)}
+                        {!estaEditando && (
+                          <button
+                            type="button"
+                            className="message-menu-btn"
+                            title="Opções da mensagem"
+                            aria-label="Opções da mensagem"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuAbertoId(menuAberto ? null : msg.id);
+                            }}
+                          >
+                            ⋯
+                          </button>
+                        )}
+
+                        {menuAberto && (
+                          <div
+                            className="message-menu"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {!msg.cancelada && (
+                              <button
+                                type="button"
+                                onClick={() => copiarMensagem(msg)}
+                              >
+                                📋 Copiar
+                              </button>
+                            )}
+                            {isMine && !msg.cancelada && (
+                              <button
+                                type="button"
+                                onClick={() => iniciarEdicao(msg)}
+                              >
+                                ✏️ Editar
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => excluirMensagemParaMim(msg)}
+                            >
+                              🙈 Excluir para mim
+                            </button>
+                            {isMine && !msg.cancelada && (
+                              <button
+                                type="button"
+                                className="danger-item"
+                                onClick={() => cancelarEnvioParaTodos(msg)}
+                              >
+                                🚫 Cancelar para todos
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {estaEditando ? (
+                          <form
+                            className="message-edit-form"
+                            onSubmit={(e) => salvarEdicao(e, msg.id)}
+                          >
+                            <input
+                              value={textoEdicao}
+                              onChange={(e) => setTextoEdicao(e.target.value)}
+                              maxLength={2000}
+                              disabled={salvandoEdicao}
+                              autoFocus
+                            />
+                            <div className="message-edit-actions">
+                              <button
+                                type="button"
+                                onClick={cancelarEdicao}
+                                disabled={salvandoEdicao}
+                                style={{ background: "#e0e0e0", color: "#333" }}
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={salvandoEdicao || !textoEdicao.trim()}
+                                style={{ background: "#1b5e20", color: "white" }}
+                              >
+                                {salvandoEdicao ? "Salvando..." : "Salvar"}
+                              </button>
+                            </div>
+                          </form>
+                        ) : msg.cancelada ? (
+                          <div className="message-cancelled">
+                            🚫 Mensagem cancelada
+                          </div>
+                        ) : (
+                          <div>{msg.texto}</div>
+                        )}
+
+                        <div
+                          style={{
+                            fontSize: "10px",
+                            opacity: 0.75,
+                            textAlign: "right",
+                            marginTop: "4px",
+                          }}
+                        >
+                          {msg.editada && !msg.cancelada ? "Editada · " : ""}
+                          {formatarHora(msg.criadoEm)}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
                 <div ref={messagesEndRef} />
               </div>
