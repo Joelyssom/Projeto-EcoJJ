@@ -2,8 +2,9 @@ import { useState, useEffect } from "react";
 import api, { getImageUrl } from "../services/api";
 import { useNotificacao } from "../context/notificacaoContext";
 import { mensagemAmigavel } from "../utils/validacao";
+import LinkPerfilUsuario from "../components/LinkPerfilUsuario";
 
-function Historico() {
+function Historico({ onAbrirPerfil }) {
   const { notificar } = useNotificacao();
   const [itens, setItens] = useState([]);
   const [carregando, setCarregando] = useState(true);
@@ -132,9 +133,14 @@ function Historico() {
                 <strong>{item.material}</strong>
 
                 <span>
-                  {item.papel === "doador"
-                    ? `Coletado por: ${item.receptor}`
-                    : `Doado por: ${item.doador}`}
+                  {item.papel === "doador" ? "Coletado por: " : "Doado por: "}
+                  <LinkPerfilUsuario
+                    usuarioId={item.papel === "doador" ? item.receptor_id : item.doador_id}
+                    onAbrirPerfil={onAbrirPerfil}
+                    style={{ fontWeight: "bold", textDecoration: "underline" }}
+                  >
+                    {item.papel === "doador" ? item.receptor : item.doador}
+                  </LinkPerfilUsuario>
                 </span>
 
                 <small>

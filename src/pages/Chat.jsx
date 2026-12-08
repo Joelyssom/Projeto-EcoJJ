@@ -30,7 +30,7 @@ function formatarHora(dataValor) {
   });
 }
 
-function Chat({ material }) {
+function Chat({ material, onAbrirPerfil }) {
   const { notificar } = useNotificacao();
   const [conversas, setConversas] = useState([]);
   const [conversaAtiva, setConversaAtiva] = useState(null);
@@ -81,7 +81,10 @@ function Chat({ material }) {
           }
 
           try {
-            const res = await api.post("/chat/iniciar", { material_id: material.id });
+            const payload = material.id
+              ? { material_id: material.id }
+              : { destinatario_id: material.destinatario_id };
+            const res = await api.post("/chat/iniciar", payload);
             const novaLista = await api.get("/chat/conversas");
             if (!isMounted) return;
             setConversas(novaLista);
@@ -179,6 +182,10 @@ function Chat({ material }) {
 
   async function abrirPerfilPublico(usuarioId) {
     if (!usuarioId) return;
+    if (onAbrirPerfil) {
+      onAbrirPerfil(usuarioId);
+      return;
+    }
     try {
       const data = await api.get(`/usuarios/${usuarioId}/publico`);
       setPerfilPublico(data);

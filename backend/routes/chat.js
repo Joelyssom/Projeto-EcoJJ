@@ -114,7 +114,7 @@ router.get("/conversas", autenticarToken, async (req, res) => {
       conversas.map((c) => ({
         id: c.id,
         material_id: c.material_id,
-        material: c.material_titulo || "Material",
+        material: c.material_titulo || (c.material_id ? "Material" : "Conversa direta"),
         material_quantidade: c.material_quantidade,
         imagem: c.material_imagem || null,
         outro_usuario: {
@@ -134,10 +134,72 @@ router.get("/conversas", autenticarToken, async (req, res) => {
   }
 });
 
-// 2. Iniciar ou recuperar conversa
+// 2. Iniciar ou recuperar conversa (por material_id ou direto por destinatario_id)
 router.post("/iniciar", autenticarToken, async (req, res) => {
+  const temMaterial = req.body.material_id !== undefined && req.body.material_id !== null && req.body.material_id !== "";
+  const temDestinatario = req.body.destinatario_id !== undefined && req.body.destinatario_id !== null && req.body.destinatario_id !== "";
   const materialId = Number(req.body.material_id);
+  const destinatarioId = Number(req.body.destinatario_id);
   const usuarioId = Number(req.usuario.id);
+
+  if (!temMaterial && temDestinatario) {
+    if (!Number.isInteger(destinatarioId) || destinatarioId <= 0) {
+      return res.status(400).json({ erro: "ID do destinatário inválido." });
+    }
+
+    if (destinatarioId === usuarioId) {
+      return res.status(400).json({ erro: "Você não pode iniciar uma conversa consigo mesmo." });
+    }
+
+    let connection;
+    try {
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+
+      const [destinatarios] = await connection.execute(
+        "SELECT id FROM usuarios WHERE id = ?",
+        [destinatarioId]
+      );
+
+      if (destinatarios.length === 0) {
+        await connection.rollback();
+        return res.status(404).json({ erro: "Usuário destinatário não encontrado." });
+      }
+
+      const [conversasExistentes] = await connection.execute(
+        `SELECT id
+         FROM conversas
+         WHERE material_id IS NULL
+           AND (
+             (anunciante_id = ? AND interessado_id = ?)
+             OR (anunciante_id = ? AND interessado_id = ?)
+           )
+         ORDER BY id ASC
+         LIMIT 1`,
+        [destinatarioId, usuarioId, usuarioId, destinatarioId]
+      );
+
+      let conversaId;
+      if (conversasExistentes.length > 0) {
+        conversaId = conversasExistentes[0].id;
+      } else {
+        const [resultado] = await connection.execute(
+          `INSERT INTO conversas (material_id, anunciante_id, interessado_id) VALUES (NULL, ?, ?)`,
+          [destinatarioId, usuarioId]
+        );
+        conversaId = resultado.insertId;
+      }
+
+      await connection.commit();
+      return res.json({ id: conversaId });
+    } catch (error) {
+      if (connection) await connection.rollback();
+      console.error("Erro ao iniciar conversa direta:", error);
+      return res.status(500).json({ erro: "Erro ao iniciar conversa." });
+    } finally {
+      if (connection) connection.release();
+    }
+  }
 
   if (!Number.isInteger(materialId) || materialId <= 0) {
     return res.status(400).json({ erro: "ID do material inválido." });

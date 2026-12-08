@@ -1,12 +1,14 @@
 import { useState } from "react";
 import MapaMateriais from "../components/MapaMateriais";
+import LinkPerfilUsuario from "../components/LinkPerfilUsuario";
 import { getImageUrl } from "../services/api";
 
 function Dashboard({
   materiais = [],
   carregando = false,
   onMaterialClick,
-  onPublicar
+  onPublicar,
+  onAbrirPerfil
 }) {
   const [busca, setBusca] = useState("");
   const [categoria, setCategoria] = useState("Todos");
@@ -282,7 +284,11 @@ function Dashboard({
                   </p>
 
                   <div className="material-footer" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden" }}>
+                    <LinkPerfilUsuario
+                      usuarioId={item.usuario_id}
+                      onAbrirPerfil={onAbrirPerfil}
+                      style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden" }}
+                    >
                       <div style={{ width: "24px", height: "24px", borderRadius: "50%", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "#eee", flexShrink: 0 }}>
                         {fotoUsuarioCardUrl ? (
                           <img
@@ -298,7 +304,7 @@ function Dashboard({
                         {item.usuario}
                         {item.verificada && <small> ✓ empresa</small>}
                       </span>
-                    </div>
+                    </LinkPerfilUsuario>
 
                     <span
                       className="status"

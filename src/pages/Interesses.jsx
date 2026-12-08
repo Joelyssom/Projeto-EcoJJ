@@ -2,8 +2,9 @@ import { useState, useEffect, useCallback } from "react";
 import api, { getImageUrl } from "../services/api";
 import { useNotificacao } from "../context/notificacaoContext";
 import { mensagemAmigavel } from "../utils/validacao";
+import LinkPerfilUsuario from "../components/LinkPerfilUsuario";
 
-function Interesses({ onAbrirChat }) {
+function Interesses({ onAbrirChat, onAbrirPerfil }) {
   const { notificar, confirmar } = useNotificacao();
   const [abaAtiva, setAbaAtiva] = useState("recebidos"); // 'recebidos' ou 'enviados'
   const [recebidos, setRecebidos] = useState([]);
@@ -174,9 +175,18 @@ function Interesses({ onAbrirChat }) {
                   <strong>{item.material}</strong>
 
                   <span>
-                    {abaAtiva === "recebidos"
-                      ? `Solicitado por: ${item.interessado_nome}`
-                      : `Anunciado por: ${item.anunciante_nome}`}
+                    {abaAtiva === "recebidos" ? "Solicitado por: " : "Anunciado por: "}
+                    <LinkPerfilUsuario
+                      usuarioId={
+                        abaAtiva === "recebidos" ? item.interessado_id : item.anunciante_id
+                      }
+                      onAbrirPerfil={onAbrirPerfil}
+                      style={{ fontWeight: "bold", textDecoration: "underline" }}
+                    >
+                      {abaAtiva === "recebidos"
+                        ? item.interessado_nome
+                        : item.anunciante_nome}
+                    </LinkPerfilUsuario>
                   </span>
 
                   <small>

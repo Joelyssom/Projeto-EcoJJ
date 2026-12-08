@@ -422,3 +422,123 @@ describe("Perfil, Estatísticas Reais e LGPD", () => {
     assert.ok(Array.isArray(data.transacoes));
   });
 });
+
+describe("Perfis Públicos e Chat Direto (Etapa 1)", () => {
+  test("Rejeita acesso ao perfil público sem autenticação", async () => {
+    const res = await fetch(`${baseUrl}/api/usuarios/${idDoador}/publico`);
+    assert.equal(res.status, 401);
+  });
+
+  test("Retorna 404 para perfil público inexistente", async () => {
+    const res = await fetch(`${baseUrl}/api/usuarios/999999/publico`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    assert.equal(res.status, 404);
+  });
+
+  test("Retorna perfil público com materiais e estatísticas, sem expor dados privados", async () => {
+    const res = await fetch(`${baseUrl}/api/usuarios/${idDoador}/publico`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+
+    assert.equal(res.status, 200);
+    const data = await res.json();
+
+    assert.equal(data.usuario.id, idDoador);
+    assert.equal(data.usuario.nome, "Doador Sustentável");
+    assert.equal(data.usuario.cidade, "João Pessoa");
+    assert.equal(data.usuario.estado, "PB");
+    assert.equal(data.usuario.bio, "Entusiasta da reciclagem e economia circular.");
+
+    // Garante que informações privadas não são enviadas pela API pública
+    assert.equal(data.usuario.email, undefined);
+    assert.equal(data.usuario.telefone, undefined);
+    assert.equal(data.usuario.cnpj, undefined);
+    assert.equal(data.usuario.senha, undefined);
+
+    assert.equal(data.estatisticas.publicacoes, 2);
+    assert.equal(data.estatisticas.coletas, 1);
+    assert.ok(Array.isArray(data.materiais));
+    assert.equal(data.materiais.length, 2);
+    assert.ok(data.materiais[0].titulo);
+    assert.ok(data.materiais[0].categoria);
+  });
+
+  test("Inicia conversa diretamente pelo perfil e reutiliza sem duplicar", async () => {
+    const res1 = await fetch(`${baseUrl}/api/chat/iniciar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenReceptor}`
+      },
+      body: JSON.stringify({ destinatario_id: idDoador })
+    });
+
+    assert.equal(res1.status, 200);
+    const data1 = await res1.json();
+    assert.ok(data1.id);
+
+    // Segunda chamada no sentido inverso deve retornar a mesma conversa direta
+    const res2 = await fetch(`${baseUrl}/api/chat/iniciar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ destinatario_id: idReceptor })
+    });
+
+    assert.equal(res2.status, 200);
+    const data2 = await res2.json();
+    assert.equal(data2.id, data1.id);
+  });
+
+  test("Impede iniciar conversa consigo mesmo ou com destinatário inexistente", async () => {
+    const resSelf = await fetch(`${baseUrl}/api/chat/iniciar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ destinatario_id: idDoador })
+    });
+    assert.equal(resSelf.status, 400);
+
+    const resNotFound = await fetch(`${baseUrl}/api/chat/iniciar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenDoador}`
+      },
+      body: JSON.stringify({ destinatario_id: 999999 })
+    });
+    assert.equal(resNotFound.status, 404);
+  });
+
+  test("Mantém compatibilidade com início de conversa por material_id", async () => {
+    const res = await fetch(`${baseUrl}/api/chat/iniciar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenTerceiro}`
+      },
+      body: JSON.stringify({ material_id: idMaterial })
+    });
+
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.ok(data.id);
+  });
+
+  test("Histórico retorna doador_id e receptor_id para navegação de perfis", async () => {
+    const res = await fetch(`${baseUrl}/api/historico`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+
+    assert.equal(res.status, 200);
+    const itens = await res.json();
+    assert.ok(itens.length > 0);
+    assert.equal(itens[0].doador_id, idDoador);
+    assert.equal(itens[0].receptor_id, idReceptor);
+  });
+});

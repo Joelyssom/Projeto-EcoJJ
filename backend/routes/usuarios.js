@@ -42,11 +42,18 @@ function receberFotoPerfil(req, res, next) {
   });
 }
 
-// Campos públicos do perfil (incluindo a foto)
+// Campos do perfil próprio do usuário (incluindo a foto)
 const SQL_PERFIL = `
   SELECT
     id, nome, email, tipo, razaoSocial, cnpj,
     categoria, telefone, cidade, estado, bio, foto, criadoEm
+  FROM usuarios
+`;
+
+// Campos estritamente públicos para visualização de perfil por terceiros
+const SQL_PERFIL_PUBLICO = `
+  SELECT
+    id, nome, tipo, razaoSocial, categoria, cidade, estado, bio, foto, criadoEm
   FROM usuarios
 `;
 
@@ -440,7 +447,7 @@ router.delete("/conta", autenticarToken, async (req, res) => {
   }
 });
 
-// 6. Obter perfil público de um usuário (para exibição no chat)
+// 6. Obter perfil público completo de um usuário (sem expor dados privados)
 router.get("/:id/publico", autenticarToken, async (req, res) => {
   try {
     const usuarioId = Number(req.params.id);
@@ -450,13 +457,15 @@ router.get("/:id/publico", autenticarToken, async (req, res) => {
     }
 
     const [usuarios] = await pool.execute(
-      `${SQL_PERFIL} WHERE id = ?`,
+      `${SQL_PERFIL_PUBLICO} WHERE id = ?`,
       [usuarioId]
     );
 
     if (usuarios.length === 0) {
       return res.status(404).json({ erro: "Usuário não encontrado." });
     }
+
+    const usuarioPublico = usuarios[0];
 
     const [publicacoes] = await pool.execute(
       `SELECT COUNT(*) AS total FROM materiais WHERE usuario_id = ?`,
@@ -473,15 +482,61 @@ router.get("/:id/publico", autenticarToken, async (req, res) => {
       [usuarioId, usuarioId]
     );
 
+    const [materiaisBrutos] = await pool.execute(
+      `SELECT m.*
+       FROM materiais m
+       WHERE m.usuario_id = ?
+       ORDER BY m.criadoEm DESC`,
+      [usuarioId]
+    );
+
+    const materiais = await Promise.all(
+      materiaisBrutos.map(async (item) => {
+        const [imagens] = await pool.execute(
+          `SELECT id, caminho, principal
+           FROM material_imagens
+           WHERE material_id = ?
+           ORDER BY principal DESC, id ASC`,
+          [item.id]
+        );
+
+        return {
+          id: item.id,
+          titulo: item.titulo,
+          material: item.titulo,
+          categoria: item.categoria,
+          quantidade: item.quantidade,
+          estado: item.estado,
+          descricao: item.descricao || "",
+          localizacao: item.localizacao,
+          latitude: item.latitude,
+          longitude: item.longitude,
+          forma_coleta: item.forma_coleta,
+          coleta: item.forma_coleta,
+          status: item.status,
+          criadoEm: item.criadoEm,
+          atualizadoEm: item.atualizadoEm,
+          imagem: imagens.length ? imagens[0].caminho : null,
+          imagens: imagens.map((img) => img.caminho),
+          usuario_id: item.usuario_id,
+          usuario: usuarioPublico.nome || "Usuário EcoJJ",
+          usuario_foto: usuarioPublico.foto || null,
+          tipoUsuario: usuarioPublico.tipo === "empresa" ? "Empresa" : "Pessoa",
+          verificada: usuarioPublico.tipo === "empresa",
+        };
+      })
+    );
+
     const media = avaliacoes[0].media;
 
     return res.json({
-      usuario: usuarios[0],
+      usuario: usuarioPublico,
       estatisticas: {
         publicacoes: Number(publicacoes[0].total),
         coletas: Number(coletas[0].total),
         avaliacao: media !== null ? Number(media) : 5.0
-      }
+      },
+      materiais
     });
   } catch (error) {
     console.error("Erro ao buscar perfil público:", error);

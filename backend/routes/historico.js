@@ -40,7 +40,9 @@ router.get("/", autenticarToken, async (req, res) => {
         material_id: item.material_id,
         material: item.titulo_material,
         imagem: item.material_imagem || null,
+        doador_id: item.doador_id,
         doador: item.doador_nome,
+        receptor_id: item.receptor_id,
         receptor: item.receptor_nome,
         papel:
           Number(item.doador_id) === usuarioId

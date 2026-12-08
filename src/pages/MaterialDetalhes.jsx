@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import api, { getImageUrl } from "../services/api";
 import { useNotificacao } from "../context/notificacaoContext";
+import LinkPerfilUsuario from "../components/LinkPerfilUsuario";
 
 function MaterialDetalhes({
   material,
@@ -8,6 +9,7 @@ function MaterialDetalhes({
   onVoltar,
   onInteresse,
   onAbrirChat,
+  onAbrirPerfil,
   onExcluir
 }) {
   const { confirmar } = useNotificacao();
@@ -191,7 +193,12 @@ function MaterialDetalhes({
             </div>
           </div>
 
-          <div className="seller-card">
+          <LinkPerfilUsuario
+            usuarioId={material.usuario_id}
+            onAbrirPerfil={onAbrirPerfil}
+            className="seller-card"
+            style={{ display: "flex" }}
+          >
             <div className="seller-avatar" style={{ overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
               {fotoUsuarioUrl ? (
                 <img
@@ -211,7 +218,7 @@ function MaterialDetalhes({
                 {material.verificada && " · Empresa verificada"}
               </span>
             </div>
-          </div>
+          </LinkPerfilUsuario>
 
           {isDono ? (
             <div style={{ marginTop: "20px", display: "flex", gap: "10px" }}>

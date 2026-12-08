@@ -10,6 +10,7 @@ import Interesses from "./pages/Interesses";
 import Chat from "./pages/Chat";
 import Historico from "./pages/Historico";
 import Perfil from "./pages/Perfil";
+import PerfilPublico from "./pages/PerfilPublico";
 import RecuperarSenha from "./pages/recuperasenha";
 
 import api from "./services/api";
@@ -44,6 +45,8 @@ function App() {
   const [materialSelecionado, setMaterialSelecionado] = useState(null);
   const [materialEmEdicao, setMaterialEmEdicao] = useState(null);
   const [chatMaterial, setChatMaterial] = useState(null);
+  const [perfilPublicoId, setPerfilPublicoId] = useState(null);
+  const [telaAnteriorPerfil, setTelaAnteriorPerfil] = useState("dashboard");
   const [emailRecuperacao, setEmailRecuperacao] = useState("");
 
   const [listaMateriais, setListaMateriais] = useState([]);
@@ -194,6 +197,23 @@ function App() {
       sessionStorage.setItem(DETALHES_STORAGE_KEY, String(material.id));
     }
     setTela("detalhes");
+  }
+
+  function abrirPerfilUsuario(usuarioId) {
+    if (!usuarioId) return;
+    if (usuario && Number(usuarioId) === Number(usuario.id)) {
+      navegarPara("perfil");
+      return;
+    }
+    setTelaAnteriorPerfil(tela !== "perfil-publico" ? tela : "dashboard");
+    setPerfilPublicoId(usuarioId);
+    navegarPara("perfil-publico");
+  }
+
+  function iniciarConversaComUsuario(destinatarioId) {
+    if (!destinatarioId) return;
+    setChatMaterial({ destinatario_id: destinatarioId });
+    navegarPara("chat");
   }
 
   function handleMaterialPublicado() {
@@ -396,6 +416,7 @@ function App() {
             carregando={carregandoMateriais}
             onMaterialClick={abrirMaterial}
             onPublicar={() => navegarPara("publicar")}
+            onAbrirPerfil={abrirPerfilUsuario}
           />
         )}
 
@@ -423,6 +444,7 @@ function App() {
               setChatMaterial(material);
               navegarPara("chat");
             }}
+            onAbrirPerfil={abrirPerfilUsuario}
             onExcluir={excluirMaterial}
           />
         )}
@@ -433,14 +455,18 @@ function App() {
               setChatMaterial(material);
               navegarPara("chat");
             }}
+            onAbrirPerfil={abrirPerfilUsuario}
           />
         )}
 
         {tela === "chat" && (
-          <Chat material={chatMaterial} />
+          <Chat
+            material={chatMaterial}
+            onAbrirPerfil={abrirPerfilUsuario}
+          />
         )}
 
-        {tela === "historico" && <Historico />}
+        {tela === "historico" && <Historico onAbrirPerfil={abrirPerfilUsuario} />}
 
         {tela === "perfil" && (
           <Perfil
@@ -452,6 +478,17 @@ function App() {
               navegarPara("editar-material");
             }}
             onMateriaisAtualizados={carregarMateriais}
+          />
+        )}
+
+        {tela === "perfil-publico" && (
+          <PerfilPublico
+            key={perfilPublicoId}
+            usuarioId={perfilPublicoId}
+            usuarioLogado={usuario}
+            onVoltar={() => navegarPara(telaAnteriorPerfil || "dashboard")}
+            onMaterialClick={abrirMaterial}
+            onIniciarConversa={iniciarConversaComUsuario}
           />
         )}
       </main>
