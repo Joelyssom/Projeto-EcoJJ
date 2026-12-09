@@ -1,14 +1,80 @@
 
 const express = require("express");
+const crypto = require("crypto");
+const cloudinary = require("cloudinary").v2;
 const router = express.Router();
 
 const { pool } = require("../database");
 const autenticarToken = require("../middleware/authMiddleware");
+const { chatUpload, validarAnexoChat } = require("../middleware/chatUploadMiddleware");
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
+
+function enviarAnexoParaCloudinary(buffer, { resourceType, ext }) {
+  return new Promise((resolve, reject) => {
+    const sufixo = resourceType === "raw" && ext ? ext : "";
+    const publicId = `${crypto.randomUUID()}${sufixo}`;
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "ecojj/chat",
+        public_id: publicId,
+        resource_type: resourceType || "auto",
+        use_filename: false,
+        unique_filename: false,
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result);
+      }
+    );
+
+    stream.end(buffer);
+  });
+}
+
+async function removerAnexoDoCloudinary(publicId, resourceType = "image") {
+  if (!publicId) return;
+  try {
+    await cloudinary.uploader.destroy(publicId, {
+      resource_type: resourceType || "image",
+    });
+  } catch (err) {
+    console.warn("Aviso ao remover anexo do Cloudinary:", err.message);
+  }
+}
+
+let uploadAnexoHandler = enviarAnexoParaCloudinary;
+let deleteAnexoHandler = removerAnexoDoCloudinary;
+
+function setAnexoHandlers(uploadFn, deleteFn) {
+  uploadAnexoHandler = uploadFn || enviarAnexoParaCloudinary;
+  deleteAnexoHandler = deleteFn || removerAnexoDoCloudinary;
+}
+
+function receberAnexoChat(req, res, next) {
+  chatUpload.single("arquivo")(req, res, (err) => {
+    if (err) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(400).json({
+          erro: "O arquivo excede o limite máximo permitido de 30 MB.",
+        });
+      }
+      return res.status(400).json({ erro: err.message });
+    }
+    next();
+  });
+}
 
 // Formata as mensagens para o frontend
 function formatarMensagem(msg, usuarioId) {
   const minhaMensagem = Number(msg.remetente_id) === Number(usuarioId);
   const cancelada = Boolean(msg.cancelada);
+  const tipo = cancelada ? "texto" : msg.tipo || "texto";
+  const temAnexo = !cancelada && Boolean(msg.anexo_url);
 
   return {
     id: msg.id,
@@ -17,6 +83,19 @@ function formatarMensagem(msg, usuarioId) {
     remetente_nome: msg.remetente_nome,
     remetente_foto: msg.remetente_foto || null,
     texto: cancelada ? "Mensagem cancelada" : msg.texto,
+    tipo,
+    anexo: temAnexo
+      ? {
+          tipo,
+          url: msg.anexo_url,
+          nome: msg.anexo_nome || "Arquivo",
+          mime: msg.anexo_mime || "application/octet-stream",
+          tamanho:
+            msg.anexo_tamanho !== null && msg.anexo_tamanho !== undefined
+              ? Number(msg.anexo_tamanho)
+              : null,
+        }
+      : null,
     lida: Boolean(msg.lida),
     editada: !cancelada && Boolean(msg.editada),
     editadaEm: !cancelada ? msg.editadaEm || null : null,
@@ -95,7 +174,14 @@ router.get("/conversas", autenticarToken, async (req, res) => {
         END AS outro_usuario_foto,
 
         (
-          SELECT CASE WHEN cancelada = 1 THEN 'Mensagem cancelada' ELSE texto END
+          SELECT CASE
+            WHEN cancelada = 1 THEN 'Mensagem cancelada'
+            WHEN tipo = 'imagem' AND (texto IS NULL OR texto = '') THEN '📷 Foto'
+            WHEN tipo = 'gif' AND (texto IS NULL OR texto = '') THEN '🎞️ GIF'
+            WHEN tipo = 'video' AND (texto IS NULL OR texto = '') THEN '🎥 Vídeo'
+            WHEN tipo = 'documento' AND (texto IS NULL OR texto = '') THEN '📄 Documento'
+            ELSE texto
+          END
           FROM mensagens
           WHERE conversa_id = c.id
             AND NOT EXISTS (
@@ -487,6 +573,161 @@ router.post("/conversas/:id/mensagens", autenticarToken, async (req, res) => {
   }
 });
 
+// 4.5 Enviar anexo (imagem, GIF, vídeo ou documento)
+router.post("/conversas/:id/anexos", autenticarToken, receberAnexoChat, async (req, res) => {
+  try {
+    const conversaId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
+    const legendaRaw = typeof req.body?.texto === "string" ? req.body.texto.trim() : "";
+
+    if (!Number.isInteger(conversaId) || conversaId <= 0) {
+      return res.status(400).json({ erro: "ID da conversa inválido." });
+    }
+
+    if (legendaRaw.length > 2000) {
+      return res.status(400).json({ erro: "A legenda excede o limite permitido de 2000 caracteres." });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ erro: "Selecione um arquivo para enviar." });
+    }
+
+    const [conversas] = await pool.execute("SELECT * FROM conversas WHERE id = ?", [conversaId]);
+    if (conversas.length === 0) {
+      return res.status(404).json({ erro: "Conversa não encontrada." });
+    }
+
+    const conversa = conversas[0];
+    if (Number(conversa.anunciante_id) !== usuarioId && Number(conversa.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    const outroUsuarioId =
+      Number(conversa.anunciante_id) === usuarioId
+        ? Number(conversa.interessado_id)
+        : Number(conversa.anunciante_id);
+
+    const statusBloqueio = await obterStatusBloqueio(pool, usuarioId, outroUsuarioId);
+    if (statusBloqueio.eu_bloqueei) {
+      return res.status(403).json({
+        erro: "Você bloqueou este usuário. Desbloqueie para enviar anexos."
+      });
+    }
+    if (statusBloqueio.bloqueado_por_outro) {
+      return res.status(403).json({
+        erro: "Você não pode enviar anexos para este usuário."
+      });
+    }
+
+    const validacao = validarAnexoChat(req.file);
+    if (!validacao.valido) {
+      return res.status(400).json({ erro: validacao.erro });
+    }
+
+    const resultadoUpload = await uploadAnexoHandler(req.file.buffer, {
+      resourceType: validacao.resourceType,
+      nomeSeguro: validacao.nomeSeguro,
+      mime: validacao.mime,
+      ext: validacao.ext,
+    });
+
+    if (!resultadoUpload || !resultadoUpload.secure_url) {
+      return res.status(500).json({ erro: "Falha ao armazenar o arquivo enviado." });
+    }
+
+    const publicId = resultadoUpload.public_id || null;
+
+    let resultadoInsert;
+    try {
+      [resultadoInsert] = await pool.execute(
+        `INSERT INTO mensagens (
+          conversa_id, remetente_id, texto, tipo,
+          anexo_url, anexo_public_id, anexo_resource_type,
+          anexo_nome, anexo_mime, anexo_tamanho
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          conversaId,
+          usuarioId,
+          legendaRaw,
+          validacao.tipo,
+          resultadoUpload.secure_url,
+          publicId,
+          validacao.resourceType,
+          validacao.nomeSeguro,
+          validacao.mime,
+          validacao.tamanho,
+        ]
+      );
+    } catch (erroBanco) {
+      if (publicId) {
+        await deleteAnexoHandler(publicId, validacao.resourceType);
+      }
+      throw erroBanco;
+    }
+
+    await pool.execute(
+      `DELETE FROM conversas_ocultas WHERE conversa_id = ? AND usuario_id IN (?, ?)`,
+      [conversaId, usuarioId, outroUsuarioId]
+    );
+
+    const [mensagens] = await pool.execute(
+      `SELECT m.*, u.nome AS remetente_nome, u.foto AS remetente_foto
+       FROM mensagens m
+       JOIN usuarios u ON m.remetente_id = u.id
+       WHERE m.id = ?`,
+      [resultadoInsert.insertId]
+    );
+
+    return res.status(201).json(formatarMensagem(mensagens[0], usuarioId));
+  } catch (error) {
+    console.error("Erro ao enviar anexo:", error);
+    return res.status(500).json({ erro: "Erro ao enviar anexo." });
+  }
+});
+
+// 4.6 Acesso autorizado ao anexo de uma mensagem
+router.get("/mensagens/:id/anexo", autenticarToken, async (req, res) => {
+  try {
+    const mensagemId = Number(req.params.id);
+    const usuarioId = Number(req.usuario.id);
+
+    if (!Number.isInteger(mensagemId) || mensagemId <= 0) {
+      return res.status(400).json({ erro: "ID da mensagem inválido." });
+    }
+
+    const [registros] = await pool.execute(
+      `SELECT m.*, c.anunciante_id, c.interessado_id
+       FROM mensagens m
+       JOIN conversas c ON m.conversa_id = c.id
+       WHERE m.id = ?`,
+      [mensagemId]
+    );
+
+    if (registros.length === 0) {
+      return res.status(404).json({ erro: "Mensagem não encontrada." });
+    }
+
+    const msg = registros[0];
+    if (Number(msg.anunciante_id) !== usuarioId && Number(msg.interessado_id) !== usuarioId) {
+      return res.status(403).json({ erro: "Acesso negado. Você não participa desta conversa." });
+    }
+
+    const [oculta] = await pool.execute(
+      `SELECT id FROM mensagens_ocultas WHERE mensagem_id = ? AND usuario_id = ?`,
+      [mensagemId, usuarioId]
+    );
+
+    if (oculta.length > 0 || msg.cancelada || !msg.anexo_url) {
+      return res.status(404).json({ erro: "Anexo não disponível." });
+    }
+
+    return res.redirect(msg.anexo_url);
+  } catch (error) {
+    console.error("Erro ao acessar anexo:", error);
+    return res.status(500).json({ erro: "Erro ao acessar anexo." });
+  }
+});
+
 // 5. Editar mensagem enviada (somente o remetente, se não cancelada)
 router.patch("/mensagens/:id", autenticarToken, async (req, res) => {
   try {
@@ -530,6 +771,10 @@ router.patch("/mensagens/:id", autenticarToken, async (req, res) => {
 
     if (msg.cancelada) {
       return res.status(400).json({ erro: "Não é possível editar uma mensagem cancelada." });
+    }
+
+    if (msg.tipo && msg.tipo !== "texto") {
+      return res.status(400).json({ erro: "Mensagens com anexo não podem ser editadas." });
     }
 
     await pool.execute(
@@ -586,9 +831,32 @@ router.delete("/mensagens/:id/para-todos", autenticarToken, async (req, res) => 
     }
 
     if (!msg.cancelada) {
+      if (msg.anexo_public_id) {
+        const [outrasReferencias] = await pool.execute(
+          `SELECT COUNT(*) AS total
+           FROM mensagens
+           WHERE anexo_public_id = ?
+             AND id <> ?
+             AND cancelada = 0`,
+          [msg.anexo_public_id, mensagemId]
+        );
+        if (Number(outrasReferencias[0]?.total || 0) === 0) {
+          await deleteAnexoHandler(msg.anexo_public_id, msg.anexo_resource_type || "image");
+        }
+      }
+
       await pool.execute(
         `UPDATE mensagens
-         SET cancelada = 1, canceladaEm = NOW(), texto = ''
+         SET cancelada = 1,
+             canceladaEm = NOW(),
+             texto = '',
+             tipo = 'texto',
+             anexo_url = NULL,
+             anexo_public_id = NULL,
+             anexo_resource_type = NULL,
+             anexo_nome = NULL,
+             anexo_mime = NULL,
+             anexo_tamanho = NULL
          WHERE id = ?`,
         [mensagemId]
       );
@@ -793,5 +1061,6 @@ router.delete("/bloqueios/:usuarioId", autenticarToken, async (req, res) => {
 });
 
 router.obterStatusBloqueio = obterStatusBloqueio;
+router.setAnexoHandlers = setAnexoHandlers;
 
 module.exports = router;

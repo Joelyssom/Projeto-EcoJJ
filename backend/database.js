@@ -128,6 +128,13 @@ if (usarSqlite) {
         conversa_id INTEGER NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
         remetente_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
         texto TEXT NOT NULL,
+        tipo TEXT NOT NULL DEFAULT 'texto',
+        anexo_url TEXT,
+        anexo_public_id TEXT,
+        anexo_resource_type TEXT,
+        anexo_nome TEXT,
+        anexo_mime TEXT,
+        anexo_tamanho INTEGER,
         lida INTEGER NOT NULL DEFAULT 0,
         editada INTEGER NOT NULL DEFAULT 0,
         editadaEm DATETIME,
@@ -210,6 +217,27 @@ if (usarSqlite) {
     }
     if (!colunasMensagens.includes("canceladaEm")) {
       sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN canceladaEm DATETIME");
+    }
+    if (!colunasMensagens.includes("tipo")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN tipo TEXT NOT NULL DEFAULT 'texto'");
+    }
+    if (!colunasMensagens.includes("anexo_url")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN anexo_url TEXT");
+    }
+    if (!colunasMensagens.includes("anexo_public_id")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN anexo_public_id TEXT");
+    }
+    if (!colunasMensagens.includes("anexo_resource_type")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN anexo_resource_type TEXT");
+    }
+    if (!colunasMensagens.includes("anexo_nome")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN anexo_nome TEXT");
+    }
+    if (!colunasMensagens.includes("anexo_mime")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN anexo_mime TEXT");
+    }
+    if (!colunasMensagens.includes("anexo_tamanho")) {
+      sqliteDb.exec("ALTER TABLE mensagens ADD COLUMN anexo_tamanho INTEGER");
     }
   };
 
@@ -385,6 +413,13 @@ if (usarSqlite) {
           conversa_id INT NOT NULL,
           remetente_id INT NOT NULL,
           texto TEXT NOT NULL,
+          tipo VARCHAR(20) NOT NULL DEFAULT 'texto',
+          anexo_url VARCHAR(1000) NULL,
+          anexo_public_id VARCHAR(255) NULL,
+          anexo_resource_type VARCHAR(30) NULL,
+          anexo_nome VARCHAR(255) NULL,
+          anexo_mime VARCHAR(150) NULL,
+          anexo_tamanho INT NULL,
           lida TINYINT NOT NULL DEFAULT 0,
           editada TINYINT NOT NULL DEFAULT 0,
           editadaEm DATETIME NULL,
@@ -402,6 +437,13 @@ if (usarSqlite) {
       `);
 
       const colunasMensagens = [
+        { nome: "tipo", sql: "ADD COLUMN tipo VARCHAR(20) NOT NULL DEFAULT 'texto' AFTER texto" },
+        { nome: "anexo_url", sql: "ADD COLUMN anexo_url VARCHAR(1000) NULL AFTER tipo" },
+        { nome: "anexo_public_id", sql: "ADD COLUMN anexo_public_id VARCHAR(255) NULL AFTER anexo_url" },
+        { nome: "anexo_resource_type", sql: "ADD COLUMN anexo_resource_type VARCHAR(30) NULL AFTER anexo_public_id" },
+        { nome: "anexo_nome", sql: "ADD COLUMN anexo_nome VARCHAR(255) NULL AFTER anexo_resource_type" },
+        { nome: "anexo_mime", sql: "ADD COLUMN anexo_mime VARCHAR(150) NULL AFTER anexo_nome" },
+        { nome: "anexo_tamanho", sql: "ADD COLUMN anexo_tamanho INT NULL AFTER anexo_mime" },
         { nome: "editada", sql: "ADD COLUMN editada TINYINT NOT NULL DEFAULT 0 AFTER lida" },
         { nome: "editadaEm", sql: "ADD COLUMN editadaEm DATETIME NULL AFTER editada" },
         { nome: "cancelada", sql: "ADD COLUMN cancelada TINYINT NOT NULL DEFAULT 0 AFTER editadaEm" },

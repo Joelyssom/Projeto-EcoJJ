@@ -3,6 +3,123 @@ import api from "../services/api";
 import { useNotificacao } from "../context/notificacaoContext";
 import { mensagemAmigavel } from "../utils/validacao";
 
+const MB = 1024 * 1024;
+
+const ACCEPT_ANEXOS = [
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".gif",
+  ".mp4",
+  ".webm",
+  ".mov",
+  ".pdf",
+  ".txt",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "application/pdf",
+  "text/plain",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+].join(",");
+
+const FORMATOS_ANEXO = {
+  ".jpg": { mimes: ["image/jpeg", "image/jpg"], categoria: "imagem", limite: 10 * MB },
+  ".jpeg": { mimes: ["image/jpeg", "image/jpg"], categoria: "imagem", limite: 10 * MB },
+  ".png": { mimes: ["image/png"], categoria: "imagem", limite: 10 * MB },
+  ".webp": { mimes: ["image/webp"], categoria: "imagem", limite: 10 * MB },
+  ".gif": { mimes: ["image/gif"], categoria: "gif", limite: 10 * MB },
+  ".mp4": { mimes: ["video/mp4"], categoria: "video", limite: 30 * MB },
+  ".webm": { mimes: ["video/webm"], categoria: "video", limite: 30 * MB },
+  ".mov": { mimes: ["video/quicktime"], categoria: "video", limite: 30 * MB },
+  ".pdf": { mimes: ["application/pdf"], categoria: "documento", limite: 10 * MB },
+  ".txt": { mimes: ["text/plain"], categoria: "documento", limite: 10 * MB },
+  ".doc": { mimes: ["application/msword"], categoria: "documento", limite: 10 * MB },
+  ".docx": {
+    mimes: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    categoria: "documento",
+    limite: 10 * MB,
+  },
+  ".xls": { mimes: ["application/vnd.ms-excel"], categoria: "documento", limite: 10 * MB },
+  ".xlsx": {
+    mimes: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    categoria: "documento",
+    limite: 10 * MB,
+  },
+  ".ppt": { mimes: ["application/vnd.ms-powerpoint"], categoria: "documento", limite: 10 * MB },
+  ".pptx": {
+    mimes: ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    categoria: "documento",
+    limite: 10 * MB,
+  },
+};
+
+function formatarTamanho(bytes) {
+  if (bytes === null || bytes === undefined || Number.isNaN(Number(bytes))) return "";
+  const valor = Number(bytes);
+  if (valor < 1024) return `${valor} B`;
+  if (valor < MB) return `${(valor / 1024).toFixed(1)} KB`;
+  return `${(valor / MB).toFixed(1)} MB`;
+}
+
+function iconeDocumento(nome) {
+  const lower = String(nome || "").toLowerCase();
+  if (lower.endsWith(".pdf")) return "📕";
+  if (lower.endsWith(".xls") || lower.endsWith(".xlsx")) return "📊";
+  if (lower.endsWith(".ppt") || lower.endsWith(".pptx")) return "📽️";
+  if (lower.endsWith(".doc") || lower.endsWith(".docx")) return "📘";
+  return "📄";
+}
+
+function validarArquivoFrontend(file) {
+  if (!file) return { valido: false, erro: "Nenhum arquivo selecionado." };
+  const nome = String(file.name || "");
+  const pontoIdx = nome.lastIndexOf(".");
+  const ext = pontoIdx >= 0 ? nome.slice(pontoIdx).toLowerCase() : "";
+  const regra = FORMATOS_ANEXO[ext];
+
+  if (!regra) {
+    return {
+      valido: false,
+      erro: "Formato não permitido. Envie imagens, GIFs, vídeos (MP4, WebM, MOV) ou documentos (PDF, TXT, DOC, DOCX, XLS, XLSX, PPT, PPTX).",
+    };
+  }
+
+  const mime = String(file.type || "").toLowerCase().split(";")[0].trim();
+  if (mime && !regra.mimes.includes(mime)) {
+    return {
+      valido: false,
+      erro: "O tipo do arquivo não corresponde à sua extensão.",
+    };
+  }
+
+  if (file.size > regra.limite) {
+    const limiteMb = Math.round(regra.limite / MB);
+    return {
+      valido: false,
+      erro: `O arquivo excede o limite de ${limiteMb} MB para esta categoria.`,
+    };
+  }
+
+  return { valido: true, categoria: regra.categoria };
+}
+
 function formatarHora(dataValor) {
   if (!dataValor) return "";
 
@@ -38,6 +155,7 @@ function Chat({ material, onAbrirPerfil }) {
   const [textoMensagem, setTextoMensagem] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
+  const [anexoSelecionado, setAnexoSelecionado] = useState(null);
   const [menuAbertoId, setMenuAbertoId] = useState(null);
   const [menuConversaAberto, setMenuConversaAberto] = useState(false);
   const [mensagemEditandoId, setMensagemEditandoId] = useState(null);
@@ -53,6 +171,50 @@ function Chat({ material, onAbrirPerfil }) {
 
   const messagesEndRef = useRef(null);
   const prevMensagensLenRef = useRef(0);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    const url = anexoSelecionado?.urlPreview;
+    return () => {
+      if (url) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, [anexoSelecionado]);
+
+  const limparAnexoSelecionado = useCallback(() => {
+    setAnexoSelecionado(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }, []);
+
+  function aoSelecionarArquivo(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validacao = validarArquivoFrontend(file);
+    if (!validacao.valido) {
+      notificar.erro(validacao.erro);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
+
+    const precisaPreviewUrl =
+      validacao.categoria === "imagem" ||
+      validacao.categoria === "gif" ||
+      validacao.categoria === "video";
+
+    setAnexoSelecionado({
+      file,
+      categoria: validacao.categoria,
+      nome: file.name,
+      tamanho: file.size,
+      urlPreview: precisaPreviewUrl ? URL.createObjectURL(file) : null,
+    });
+  }
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -194,10 +356,38 @@ function Chat({ material, onAbrirPerfil }) {
 
   async function enviarMensagem(e) {
     if (e) e.preventDefault();
-    if (!textoMensagem.trim() || !conversaAtiva || enviando) return;
+    if ((!textoMensagem.trim() && !anexoSelecionado) || !conversaAtiva || enviando) return;
 
     setEnviando(true);
     const textoParaEnviar = textoMensagem.trim();
+
+    if (anexoSelecionado) {
+      try {
+        const formData = new FormData();
+        formData.append("arquivo", anexoSelecionado.file);
+        if (textoParaEnviar) {
+          formData.append("texto", textoParaEnviar);
+        }
+        const novaMsg = await api.upload(
+          `/chat/conversas/${conversaAtiva.id}/anexos`,
+          formData
+        );
+        setMensagens((prev) =>
+          prev.some((m) => m.id === novaMsg.id) ? prev : [...prev, novaMsg]
+        );
+        setTextoMensagem("");
+        limparAnexoSelecionado();
+        api.get("/chat/conversas").then(setConversas).catch(() => {});
+      } catch (error) {
+        notificar.erro(
+          mensagemAmigavel(error, "Não foi possível enviar o anexo.")
+        );
+      } finally {
+        setEnviando(false);
+      }
+      return;
+    }
+
     setTextoMensagem("");
 
     try {
@@ -205,7 +395,9 @@ function Chat({ material, onAbrirPerfil }) {
         `/chat/conversas/${conversaAtiva.id}/mensagens`,
         { texto: textoParaEnviar }
       );
-      setMensagens((prev) => [...prev, novaMsg]);
+      setMensagens((prev) =>
+        prev.some((m) => m.id === novaMsg.id) ? prev : [...prev, novaMsg]
+      );
       api.get("/chat/conversas").then(setConversas).catch(() => {});
     } catch (error) {
       notificar.erro(
@@ -237,6 +429,7 @@ function Chat({ material, onAbrirPerfil }) {
     setMenuConversaAberto(false);
     setMensagemEditandoId(null);
     setTextoEdicao("");
+    limparAnexoSelecionado();
     prevMensagensLenRef.current = 0;
     if (isMobile) {
       setMostrarListaMobile(false);
@@ -670,7 +863,7 @@ function Chat({ material, onAbrirPerfil }) {
                             className="message-menu"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            {!msg.cancelada && (
+                            {!msg.cancelada && Boolean(msg.texto) && (
                               <button
                                 type="button"
                                 onClick={() => copiarMensagem(msg)}
@@ -678,7 +871,7 @@ function Chat({ material, onAbrirPerfil }) {
                                 📋 Copiar
                               </button>
                             )}
-                            {isMine && !msg.cancelada && (
+                            {isMine && !msg.cancelada && (!msg.tipo || msg.tipo === "texto") && (
                               <button
                                 type="button"
                                 onClick={() => iniciarEdicao(msg)}
@@ -739,7 +932,85 @@ function Chat({ material, onAbrirPerfil }) {
                             🚫 Mensagem cancelada
                           </div>
                         ) : (
-                          <div>{msg.texto}</div>
+                          <>
+                            {msg.anexo && (
+                              <div className="message-attachment">
+                                {(msg.anexo.tipo === "imagem" || msg.anexo.tipo === "gif") && (
+                                  <a
+                                    href={msg.anexo.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="message-media-link"
+                                    title="Abrir imagem em nova aba"
+                                  >
+                                    <img
+                                      src={msg.anexo.url}
+                                      alt={msg.anexo.nome || "Imagem"}
+                                      className="message-media-img"
+                                      loading="lazy"
+                                    />
+                                  </a>
+                                )}
+
+                                {msg.anexo.tipo === "video" && (
+                                  <div className="message-video-wrapper">
+                                    <video
+                                      src={msg.anexo.url}
+                                      controls
+                                      preload="metadata"
+                                      className="message-media-video"
+                                    />
+                                    <a
+                                      href={msg.anexo.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      download={msg.anexo.nome}
+                                      className="message-media-fallback"
+                                    >
+                                      ⬇ Baixar vídeo
+                                      {msg.anexo.tamanho
+                                        ? ` (${formatarTamanho(msg.anexo.tamanho)})`
+                                        : ""}
+                                    </a>
+                                  </div>
+                                )}
+
+                                {msg.anexo.tipo === "documento" && (
+                                  <div className="message-doc-card">
+                                    <span className="message-doc-icon">
+                                      {iconeDocumento(msg.anexo.nome)}
+                                    </span>
+                                    <div className="message-doc-info">
+                                      <strong className="message-doc-name" title={msg.anexo.nome}>
+                                        {msg.anexo.nome}
+                                      </strong>
+                                      {msg.anexo.tamanho !== null && msg.anexo.tamanho !== undefined && (
+                                        <span className="message-doc-size">
+                                          {formatarTamanho(msg.anexo.tamanho)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <a
+                                      href={msg.anexo.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      download={msg.anexo.nome}
+                                      className="message-doc-download"
+                                      title="Abrir ou baixar arquivo"
+                                    >
+                                      Abrir
+                                    </a>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {msg.texto && (
+                              <div className={msg.anexo ? "message-caption" : undefined}>
+                                {msg.texto}
+                              </div>
+                            )}
+                          </>
                         )}
 
                         <div
@@ -777,17 +1048,100 @@ function Chat({ material, onAbrirPerfil }) {
                   )}
                 </div>
               ) : (
-                <form className="chat-input" onSubmit={enviarMensagem}>
-                  <input
-                    value={textoMensagem}
-                    onChange={(e) => setTextoMensagem(e.target.value)}
-                    placeholder="Digite sua mensagem de combinação..."
-                    disabled={enviando}
-                  />
-                  <button type="submit" disabled={enviando || !textoMensagem.trim()}>
-                    ➤
-                  </button>
-                </form>
+                <div className="chat-composer-wrapper">
+                  {anexoSelecionado && (
+                    <div className="chat-attachment-preview">
+                      {anexoSelecionado.urlPreview &&
+                      (anexoSelecionado.categoria === "imagem" ||
+                        anexoSelecionado.categoria === "gif") ? (
+                        <img
+                          src={anexoSelecionado.urlPreview}
+                          alt={anexoSelecionado.nome}
+                          className="chat-preview-thumb"
+                        />
+                      ) : anexoSelecionado.urlPreview &&
+                        anexoSelecionado.categoria === "video" ? (
+                        <video
+                          src={anexoSelecionado.urlPreview}
+                          className="chat-preview-thumb"
+                          muted
+                          playsInline
+                        />
+                      ) : (
+                        <div className="chat-preview-doc-icon">
+                          {iconeDocumento(anexoSelecionado.nome)}
+                        </div>
+                      )}
+
+                      <div className="chat-preview-meta">
+                        <strong title={anexoSelecionado.nome}>
+                          {anexoSelecionado.nome}
+                        </strong>
+                        <span>
+                          {anexoSelecionado.categoria === "video"
+                            ? "Vídeo"
+                            : anexoSelecionado.categoria === "gif"
+                            ? "GIF"
+                            : anexoSelecionado.categoria === "imagem"
+                            ? "Imagem"
+                            : "Documento"}
+                          {" · "}
+                          {formatarTamanho(anexoSelecionado.tamanho)}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="chat-preview-remove"
+                        onClick={limparAnexoSelecionado}
+                        disabled={enviando}
+                        title="Remover anexo"
+                        aria-label="Remover anexo"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+
+                  <form className="chat-input" onSubmit={enviarMensagem}>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept={ACCEPT_ANEXOS}
+                      onChange={aoSelecionarArquivo}
+                      style={{ display: "none" }}
+                      disabled={enviando}
+                    />
+                    <button
+                      type="button"
+                      className="chat-attach-btn"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={enviando}
+                      title="Anexar imagem, GIF, vídeo ou documento"
+                      aria-label="Anexar arquivo"
+                    >
+                      📎
+                    </button>
+                    <input
+                      value={textoMensagem}
+                      onChange={(e) => setTextoMensagem(e.target.value)}
+                      placeholder={
+                        anexoSelecionado
+                          ? "Adicione uma legenda (opcional)..."
+                          : "Digite sua mensagem de combinação..."
+                      }
+                      disabled={enviando}
+                    />
+                    <button
+                      type="submit"
+                      className="chat-send-btn"
+                      disabled={enviando || (!textoMensagem.trim() && !anexoSelecionado)}
+                      title={enviando ? "Enviando..." : "Enviar"}
+                    >
+                      {enviando ? "⏳" : "➤"}
+                    </button>
+                  </form>
+                </div>
               )}
             </>
           ) : (
