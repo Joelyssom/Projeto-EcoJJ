@@ -462,6 +462,116 @@ describe("Perfis Públicos e Chat Direto (Etapa 1)", () => {
     assert.equal(data.materiais.length, 2);
     assert.ok(data.materiais[0].titulo);
     assert.ok(data.materiais[0].categoria);
+    assert.equal(data.materiais[0].usuario_id, idDoador);
+  });
+
+  test("Retorna perfil público de usuário empresa sem materiais publicados inicialmente", async () => {
+    const res = await fetch(`${baseUrl}/api/usuarios/${idReceptor}/publico`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.usuario.id, idReceptor);
+    assert.equal(data.usuario.tipo, "empresa");
+    assert.equal(data.usuario.razaoSocial, "Receptor Reciclagem LTDA");
+    assert.equal(data.usuario.cnpj, undefined);
+    assert.equal(data.estatisticas.publicacoes, 0);
+    assert.deepEqual(data.materiais, []);
+  });
+
+  test("Perfil público de empresa exibe múltiplas publicações somente do usuário correto e permite abrir detalhes", async () => {
+    const publicarMaterialEmpresa = async (titulo, categoria, descricao) => {
+      const form = new FormData();
+      form.append("titulo", titulo);
+      form.append("categoria", categoria);
+      form.append("quantidade", "50 kg");
+      form.append("estado", "Bom");
+      form.append("descricao", descricao);
+      form.append("forma_coleta", "Retirada no local");
+      form.append("localizacao", "Centro, João Pessoa - PB");
+      form.append("latitude", "-7.119");
+      form.append("longitude", "-34.845");
+      form.append("imagens", new Blob([validJpegBuffer], { type: "image/jpeg" }), "empresa.jpg");
+
+      const r = await fetch(`${baseUrl}/api/materiais`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenReceptor}` },
+        body: form
+      });
+      assert.equal(r.status, 201);
+      return (await r.json()).material;
+    };
+
+    const matEmp1 = await publicarMaterialEmpresa(
+      "Papelão Prensado Lote A",
+      "Papel",
+      "Fardos de papelão seco"
+    );
+    const matEmp2 = await publicarMaterialEmpresa(
+      "Plástico PET Transparente",
+      "Plástico",
+      "Garrafas PET selecionadas"
+    );
+
+    // Perfil público da empresa retorna apenas seus 2 materiais
+    const resEmp = await fetch(`${baseUrl}/api/usuarios/${idReceptor}/publico`, {
+      headers: { Authorization: `Bearer ${tokenDoador}` }
+    });
+    assert.equal(resEmp.status, 200);
+    const dataEmp = await resEmp.json();
+
+    assert.equal(dataEmp.estatisticas.publicacoes, 2);
+    assert.equal(dataEmp.materiais.length, 2);
+    for (const mat of dataEmp.materiais) {
+      assert.equal(mat.usuario_id, idReceptor);
+      assert.equal(mat.tipoUsuario, "Empresa");
+      assert.equal(mat.verificada, true);
+      assert.ok(mat.titulo);
+      assert.ok(mat.categoria);
+      assert.ok(mat.descricao);
+      assert.ok(mat.imagem);
+    }
+
+    const idsEmpresa = dataEmp.materiais.map((m) => m.id);
+    assert.ok(idsEmpresa.includes(matEmp1.id));
+    assert.ok(idsEmpresa.includes(matEmp2.id));
+    assert.ok(!idsEmpresa.includes(idMaterial));
+
+    // Perfil público do doador (pessoa) continua isolado, sem os materiais da empresa
+    const resDoador = await fetch(`${baseUrl}/api/usuarios/${idDoador}/publico`, {
+      headers: { Authorization: `Bearer ${tokenReceptor}` }
+    });
+    assert.equal(resDoador.status, 200);
+    const dataDoador = await resDoador.json();
+    assert.equal(dataDoador.usuario.tipo, "comum");
+    assert.equal(dataDoador.materiais.length, 2);
+    for (const mat of dataDoador.materiais) {
+      assert.equal(mat.usuario_id, idDoador);
+      assert.ok(!idsEmpresa.includes(mat.id));
+    }
+
+    // Abertura dos detalhes de um material retornado no perfil público
+    const resDetalhe = await fetch(`${baseUrl}/api/materiais/${matEmp1.id}`);
+    assert.equal(resDetalhe.status, 200);
+    const detalhe = await resDetalhe.json();
+    assert.equal(detalhe.id, matEmp1.id);
+    assert.equal(detalhe.usuario_id, idReceptor);
+
+    // Funcionamento normal do próprio perfil (/api/usuarios/perfil e /api/materiais/meus)
+    const [resMeuPerfil, resMeusMateriais] = await Promise.all([
+      fetch(`${baseUrl}/api/usuarios/perfil`, {
+        headers: { Authorization: `Bearer ${tokenReceptor}` }
+      }),
+      fetch(`${baseUrl}/api/materiais/meus`, {
+        headers: { Authorization: `Bearer ${tokenReceptor}` }
+      })
+    ]);
+    assert.equal(resMeuPerfil.status, 200);
+    assert.equal(resMeusMateriais.status, 200);
+    const meusMateriais = await resMeusMateriais.json();
+    assert.equal(meusMateriais.length, 2);
+    assert.ok(meusMateriais.every((m) => m.usuario_id === idReceptor));
   });
 
   test("Inicia conversa diretamente pelo perfil e reutiliza sem duplicar", async () => {
