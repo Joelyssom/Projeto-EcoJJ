@@ -898,14 +898,14 @@ function Publicar({ onPublicar, materialParaEditar = null, onCancelarEdicao = nu
             {/* SELETOR DE LOCALIZAÇÃO INTERATIVO LIVRE ESTILO UBER */}
             <div style={{ marginTop: "15px", marginBottom: "15px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                <label style={{ margin: 0, fontWeight: "bold" }}>🗺️ Selecione o local exato no mapa: *</label>
+                <label style={{ margin: 0, fontWeight: "bold" }}>Selecione o local exato no mapa: *</label>
                 <button
                   type="button"
                   className="secondary-button"
                   style={{ fontSize: "11px", padding: "5px 10px" }}
                   onClick={usarMinhaLocalizacaoGPS}
                 >
-                  📍 Usar GPS atual
+                  Usar GPS atual
                 </button>
               </div>
               <p style={{ fontSize: "12px", color: "var(--text-light)", marginBottom: "8px" }}>

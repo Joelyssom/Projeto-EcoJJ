@@ -795,7 +795,7 @@ function Chat({ material, onAbrirPerfil }) {
                           abrirPerfilPublico(conversaAtiva.outro_usuario?.id);
                         }}
                       >
-                        👤 Ver perfil
+                        Ver perfil
                       </button>
 
                       {conversaAtiva.bloqueio?.eu_bloqueei ? (
@@ -811,7 +811,7 @@ function Chat({ material, onAbrirPerfil }) {
                           className="danger-item"
                           onClick={() => bloquearUsuario(conversaAtiva.outro_usuario)}
                         >
-                          🚫 Bloquear usuário
+                          Bloquear usuário
                         </button>
                       )}
 
@@ -820,7 +820,7 @@ function Chat({ material, onAbrirPerfil }) {
                         className="danger-item"
                         onClick={() => excluirConversa(conversaAtiva)}
                       >
-                        🗑️ Excluir conversa
+                        Excluir conversa
                       </button>
                     </div>
                   )}
@@ -868,7 +868,7 @@ function Chat({ material, onAbrirPerfil }) {
                                 type="button"
                                 onClick={() => copiarMensagem(msg)}
                               >
-                                📋 Copiar
+                                Copiar
                               </button>
                             )}
                             {isMine && !msg.cancelada && (!msg.tipo || msg.tipo === "texto") && (
@@ -876,14 +876,14 @@ function Chat({ material, onAbrirPerfil }) {
                                 type="button"
                                 onClick={() => iniciarEdicao(msg)}
                               >
-                                ✏️ Editar
+                                Editar
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => excluirMensagemParaMim(msg)}
                             >
-                              🙈 Excluir para mim
+                              Excluir para mim
                             </button>
                             {isMine && !msg.cancelada && (
                               <button
@@ -891,7 +891,7 @@ function Chat({ material, onAbrirPerfil }) {
                                 className="danger-item"
                                 onClick={() => cancelarEnvioParaTodos(msg)}
                               >
-                                🚫 Cancelar para todos
+                                Cancelar para todos
                               </button>
                             )}
                           </div>

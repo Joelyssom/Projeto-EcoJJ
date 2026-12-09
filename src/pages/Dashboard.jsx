@@ -156,7 +156,7 @@ function Dashboard({
                 cursor: "pointer"
               }}
             >
-              📋 Grade ({filtrados.length})
+              Grade ({filtrados.length})
             </button>
 
             <button
@@ -172,7 +172,7 @@ function Dashboard({
                 cursor: "pointer"
               }}
             >
-              🗺️ Ver no Mapa
+              Ver no Mapa
             </button>
           </div>
         </div>

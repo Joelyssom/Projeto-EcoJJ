@@ -683,16 +683,16 @@ function Perfil({
           </div>
 
           <div style={{ background: "white", padding: "25px", borderRadius: "14px", border: "1px solid var(--border)", marginTop: "30px" }}>
-            <h3>🔒 Privacidade e Seus Dados (LGPD)</h3>
+            <h3>Privacidade e Seus Dados (LGPD)</h3>
             <p style={{ fontSize: "13px", color: "var(--text-light)", margin: "8px 0 16px", lineHeight: "1.5" }}>
               Conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você tem o direito de baixar uma cópia estruturada de todos os seus dados cadastrais e transações ou solicitar a exclusão definitiva da sua conta.
             </p>
             <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
               <button type="button" className="secondary-button" onClick={baixarMeusDadosLGPD}>
-                📥 Baixar meus dados (JSON)
+                Baixar meus dados (JSON)
               </button>
               <button type="button" className="danger-small" style={{ padding: "10px 18px", fontSize: "13px" }} onClick={() => setMostrarModalExclusao(true)}>
-                🗑️ Excluir minha conta
+                Excluir minha conta
               </button>
             </div>
           </div>
